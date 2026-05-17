@@ -1,0 +1,14 @@
+#!/usr/bin/env sh
+# git pull / git merge 後に package.json の変更を検知して npm install を自動実行
+
+CHANGED=$(git diff --name-only ORIG_HEAD HEAD 2>/dev/null)
+
+if echo "$CHANGED" | grep -q "^package\.json$"; then
+  echo "📦 package.json が更新されました。npm install を実行します..."
+  npm install
+fi
+
+if echo "$CHANGED" | grep -q "^mobile/package\.json$"; then
+  echo "📦 mobile/package.json が更新されました。npm install を実行します..."
+  npm install --prefix mobile
+fi

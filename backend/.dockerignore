@@ -1,0 +1,47 @@
+# Python キャッシュ
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+
+# 仮想環境
+.venv/
+venv/
+env/
+.env
+*.env
+
+# テスト・カバレッジ
+tests/
+.pytest_cache/
+.coverage
+htmlcov/
+coverage.xml
+
+# 開発用データ
+*.db
+*.sqlite
+*.sqlite3
+
+# 型チェック・リンター
+.mypy_cache/
+.ruff_cache/
+
+# IDE / エディタ
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Git
+.git/
+.gitignore
+
+# ドキュメント
+*.md
+
+# ビルド成果物
+dist/
+build/
+*.egg-info/

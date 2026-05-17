@@ -1,0 +1,56 @@
+# Temporary files
+tmp/
+
+# Node.js
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Build outputs
+dist/
+build/
+*.tsbuildinfo
+
+# Environment variables
+.env
+.env.local
+.env.*.local
+
+# Google Play service account key (generated at CI runtime)
+mobile/service-account-key.json
+
+# Logs
+logs/
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Testing
+coverage/
+.nyc_output/
+.coverage
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# SQLite development database
+*.db
+
+# Steering files (task management - tracked for shared history)
+
+# Lock files (keep package-lock.json for consistency)
+# yarn.lock
+
+.claude/settings.local.json
