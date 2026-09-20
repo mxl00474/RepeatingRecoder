@@ -18,10 +18,43 @@
 
 | 技術 | バージョン | 用途 | 選定理由 |
 |------|-----------|------|----------|
-| React Native | 最新安定版(設計フェーズで固定バージョンを決定) | アプリ本体のUIフレームワーク | PRDでiOS/Android両対応が必須。単一コードベースで両OSに配信でき、CLAUDE.mdでも採用方針が明記されている |
-| react-native-audio-recorder-player (または同等ライブラリ) | 設計フェーズで最終選定 | 音声の再生(速度変更・シーク含む)・録音 | 再生速度変更・シーク・録音を単一APIで扱え、iOS/Androidの双方をサポートする実績があるため。代替候補との比較は実装着手時に行う |
+| React Native | 最新安定版(New Architecture=Fabric/TurboModulesがデフォルト有効なバージョンを想定) | アプリ本体のUIフレームワーク | PRDでiOS/Android両対応が必須。単一コードベースで両OSに配信でき、CLAUDE.mdでも採用方針が明記されている |
+| **expo-audio** (候補1、暫定推奨) | 設計フェーズ後半〜実装着手時に固定バージョンを決定 | 音声の再生(速度変更・シーク含む)・録音 | 詳細は下記「音声再生・録音ライブラリの選定調査」を参照 |
 | react-native-svg | 設計フェーズで固定バージョンを決定 | 波形の描画 | ネイティブSVGレンダリングにより、間引き済み波形データを軽量に描画できる |
 | React Hooks (標準) + Context API | React Native同梱 | アプリ内状態管理(再生状態・録音状態) | MVPで管理する状態は限定的(再生系・録音系の2系統)であり、Redux等の外部状態管理ライブラリを導入するコストに見合わないため |
+
+### 音声再生・録音ライブラリの選定調査
+
+> 2026-09-20時点の調査結果。関連プロジェクト([mxl00474/VoiceTranscript Issue #28](https://github.com/mxl00474/VoiceTranscript/issues/28) / [PR #29](https://github.com/mxl00474/VoiceTranscript/pull/29))で、音声再生ライブラリのNew Architecture(Fabric/TurboModules)非互換によるクラッシュが実際に発生し、対応済みであったため、本プロジェクトの候補ライブラリについても同様の問題がないか確認した。
+
+#### 前提: New Architectureとの互換性が最重要の選定基準
+
+React Native 0.76以降はNew Architectureがデフォルト有効(0.82以降は無効化不可)であり、本プロジェクトも新規開発であるためNew Architecture有効を前提とする。姉妹プロジェクト(VoiceTranscript)では、`react-native-track-player`(^4.1.2)がNew Architecture非互換のためモジュール読み込み時に`Cannot read property 'CAPABILITY_PLAY' of null`でクラッシュし、`newArchEnabled: false`への切り戻しでも別の問題(`onBind()`削除が必要 → 削除すると再生自体が動作しない)が報告されており、単純な設定変更では解決しなかった。最終的にExpo公式の`expo-audio`へ置き換えて解決している。
+
+#### 候補ライブラリの調査結果
+
+| ライブラリ | New Architecture対応 | 録音 | 再生速度変更 | 波形/メータリング | 現状 | 判定 |
+|-----------|---------------------|------|------------|-----------------|------|------|
+| **react-native-audio-recorder-player**(旧・当初候補) | 不明瞭。RN 0.86.3でAndroidが動作しないという報告あり | ○ | ○ | ×(振幅取得APIなし) | **公式に非推奨(DEPRECATED)。後継の`react-native-nitro-sound`への移行が公式に案内されている** | ❌ 不採用 |
+| **expo-audio** | 明記はないが、Expo公式が2026年時点で新規開発しているNew Architecture前提のSDKであり、姉妹プロジェクトで実際にNew Architecture非互換クラッシュの解決策として採用・動作確認済み | ○ (`useAudioRecorder`) | ○ (`playbackRate`: iOS 0.0-2.0 / Android 0.1-2.0) | ○ (`isMeteringEnabled`、`useAudioSampleListener`でリアルタイム振幅取得可能) | 活発にメンテナンスされている公式Expoパッケージ。Expo Moduleとして`npx install-expo-modules`経由でbare React Nativeプロジェクトでも導入可能(ただしバックグラウンド再生等はConfig Pluginなしでは手動ネイティブ設定が必要) | ✅ 暫定推奨(候補1) |
+| **react-native-nitro-sound** | 明記あり。「Nitro works on both old and new arch」(RN 0.82以降はNew Architecture専用) | ○ (start/pause/resume/stop) | ○ (`setPlaybackSpeed()`、0.5-2.0x) | 記載なし(波形/振幅取得APIが見当たらない) | `react-native-audio-recorder-player`の公式後継(同一作者hyochanによる開発)。NitroModules基盤で高速。ただしバージョンがまだ若く(0.x系〜1.0系)、"AI-native maintained"(Claude AIが日常メンテナンスを担当)という新しい運用形態のため、長期の実績はこれから積み上がる段階 | 🟡 代替候補(候補2) |
+
+#### 推奨: expo-audio を第一候補とする
+
+**理由**:
+1. 姉妹プロジェクトで発生したNew Architecture非互換クラッシュを、実際にexpo-audioへの置き換えで解決した実績がある(同種のリスクを既に踏んでいるため、再現性の高い知見)
+2. PRD/機能設計書で必要な機能(再生・一時停止・シーク・速度変更・録音・録音の即時再生)をすべて標準APIでカバーできる
+3. `isMeteringEnabled` / `useAudioSampleListener` により、波形表示(機能設計書のWaveformService)に活用できる可能性がある(実装着手時に、ファイルデコード方式との比較検討を行う)
+4. Expo公式パッケージであり、`react-native-audio-recorder-player`のような非推奨化のリスクが相対的に低い
+
+**残課題(実装着手時に確認)**:
+- 本プロジェクトがExpoの管理下(Expo Router等)で開発するか、bare React Nativeで`expo-audio`のみをExpo Moduleとして導入するかを決定する必要がある(`repository-structure.md`のios/android配下の扱いに影響)
+- New Architecture対応について公式ドキュメントに明記がないため、実装着手時に最新READMEで再確認する
+- 波形描画に`useAudioSampleListener`を使うか、機能設計書で設計した「ファイルデコード→間引き」方式(WaveformService)を使うか、実機での精度・パフォーマンスを比較して決定する
+
+**バックアッププラン**: expo-audioで致命的な問題(録音品質、バックグラウンド動作等)が見つかった場合は、`react-native-nitro-sound`(候補2)へ切り替える。ただし波形/メータリングAPIがない可能性が高いため、その場合は別途、波形生成をファイルデコード方式(WaveformService)のみに一本化する設計変更が必要になる。
+
+**不採用の確定**: `react-native-audio-recorder-player`は公式に非推奨(DEPRECATED)であり、New Architecture対応も不透明なため、本プロジェクトでは新規採用しない。
 
 ### 開発ツール
 

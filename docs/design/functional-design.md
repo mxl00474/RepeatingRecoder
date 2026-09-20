@@ -35,7 +35,7 @@ graph TB
 | 言語 | TypeScript (~5.3) | プロジェクト標準。型安全性により音声状態管理のバグを防止 |
 | フレームワーク | React Native | PRDでiOS/Android両対応が必須のため。単一コードベースで両OS展開 |
 | 状態管理 | React Hooks (useState/useReducer) + Context | MVPの状態は「再生系」「録音系」の2系統のみで、外部ライブラリ導入は過剰と判断 |
-| 音声再生・録音 | react-native-audio-recorder-player (または同等の音声I/Oライブラリ) | 再生速度変更・シーク・録音を単一APIで扱え、iOS/Android両対応の実績があるため |
+| 音声再生・録音 | expo-audio(暫定推奨。代替候補: react-native-nitro-sound) | 再生速度変更・シーク・録音・波形用メータリングを単一のExpo公式パッケージで扱える。詳細な選定理由・調査結果は `docs/design/architecture.md` の「音声再生・録音ライブラリの選定調査」を参照 |
 | 波形描画 | react-native-svg + 独自WaveformService | 音声データから振幅を間引いて描画することで、長尺音声でも軽量に表示可能 |
 | データ永続化 | 端末ローカルファイルシステムのみ(MVP) | バックエンド不要方針(PRD)。録音は使い捨てのため一時ファイルとして扱う |
 | テスト | Vitest + React Native Testing Library | プロジェクト標準のテストスタック |
@@ -148,7 +148,7 @@ class PracticePlaybackController {
 ```
 
 **依存関係**:
-- Audio Engine(react-native-audio-recorder-player 等)
+- Audio Engine(expo-audio 等。`docs/design/architecture.md` 参照)
 - `WaveformService`
 
 ### RecordingController(サービス)
