@@ -19,9 +19,23 @@
 | 技術 | バージョン | 用途 | 選定理由 |
 |------|-----------|------|----------|
 | React Native | 最新安定版(New Architecture=Fabric/TurboModulesがデフォルト有効なバージョンを想定) | アプリ本体のUIフレームワーク | PRDでiOS/Android両対応が必須。単一コードベースで両OSに配信でき、CLAUDE.mdでも採用方針が明記されている |
-| **expo-audio** (候補1、暫定推奨) | 設計フェーズ後半〜実装着手時に固定バージョンを決定 | 音声の再生(速度変更・シーク含む)・録音 | 詳細は下記「音声再生・録音ライブラリの選定調査」を参照 |
+| Expo (managed workflow) | 最新安定版のExpo SDK(実装着手時に固定) | ネイティブプロジェクト(iOS/Android)の生成・管理、ビルド基盤 | 姉妹プロジェクト(VoiceTranscript)と同じ開発方式を採用し知見を再利用するため。詳細は下記「開発方式: Expo管理下 (managed workflow) を採用」を参照 |
+| expo-dev-client | Expo SDKに合わせて固定 | カスタムネイティブモジュール(expo-audio等)を含む開発用ビルドの実行 | Expo Goでは音声録音等のカスタムネイティブモジュールを含むアプリを実行できないため、開発ビルド(dev client)を使用する |
+| **expo-audio** (候補1、暫定推奨) | Expo SDKに合わせて固定 | 音声の再生(速度変更・シーク含む)・録音 | 詳細は下記「音声再生・録音ライブラリの選定調査」を参照 |
 | react-native-svg | 設計フェーズで固定バージョンを決定 | 波形の描画 | ネイティブSVGレンダリングにより、間引き済み波形データを軽量に描画できる |
 | React Hooks (標準) + Context API | React Native同梱 | アプリ内状態管理(再生状態・録音状態) | MVPで管理する状態は限定的(再生系・録音系の2系統)であり、Redux等の外部状態管理ライブラリを導入するコストに見合わないため |
+
+### 開発方式: Expo管理下 (managed workflow) を採用
+
+**決定**: 本プロジェクトは bare React Native ではなく、**Expo管理下(managed workflow)** で開発する。`ios/` / `android/` ネイティブプロジェクトはリポジトリにコミットせず、`npx expo prebuild` によって必要な時に自動生成する(Continuous Native Generation)。ネイティブの挙動は `mobile/app.json` の設定と Config Plugin で指定する。
+
+**理由**:
+1. 姉妹プロジェクト(VoiceTranscript)を実際に確認したところ、`mobile/package.json` に `expo` (^57.0.4)、`expo-audio`、`expo-dev-client` が依存として存在し、`mobile/` 配下に `ios/`・`android/` フォルダは存在しない(Expo管理下・Continuous Native Generation方式)ことを確認した。同じ開発方式を採用することで、ビルド設定やトラブルシューティングの知見を再利用できる
+2. `expo-audio` はExpo公式パッケージであり、Expo管理下で最もスムーズに導入できる(Config Pluginでの権限設定等が用意されている)
+3. EAS Build(クラウドビルドサービス)を使うことで、Macを保有していなくてもiOSの開発ビルドを作成できる(CLAUDE.mdの `docs/operations/deploy-cloud-run.md` 等、クラウドでの実行を前提とした運用方針とも整合する)
+4. Expo Go(汎用アプリでのプレビュー)は録音のようなカスタムネイティブ機能を含むアプリの動作確認には使えないため、`expo-dev-client` による開発ビルドを用いる(この点は姉妹プロジェクトの構成と同じ)
+
+**bare React Nativeを採用しない理由**: `ios/`・`android/` ネイティブプロジェクトを自前管理するコストがかかる一方、MVPで必要なネイティブ機能(音声再生・録音)はExpo公式パッケージでカバーできる見込みが高く、bare運用のメリットが小さいため。
 
 ### 音声再生・録音ライブラリの選定調査
 
@@ -48,7 +62,6 @@ React Native 0.76以降はNew Architectureがデフォルト有効(0.82以降は
 4. Expo公式パッケージであり、`react-native-audio-recorder-player`のような非推奨化のリスクが相対的に低い
 
 **残課題(実装着手時に確認)**:
-- 本プロジェクトがExpoの管理下(Expo Router等)で開発するか、bare React Nativeで`expo-audio`のみをExpo Moduleとして導入するかを決定する必要がある(`repository-structure.md`のios/android配下の扱いに影響)
 - New Architecture対応について公式ドキュメントに明記がないため、実装着手時に最新READMEで再確認する
 - 波形描画に`useAudioSampleListener`を使うか、機能設計書で設計した「ファイルデコード→間引き」方式(WaveformService)を使うか、実機での精度・パフォーマンスを比較して決定する
 

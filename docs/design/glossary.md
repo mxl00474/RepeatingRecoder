@@ -125,6 +125,40 @@
 
 **関連ドキュメント**: [開発ガイドライン](./development-guidelines.md#テスト戦略)
 
+### Expo (managed workflow)
+
+**定義**: React Nativeアプリのネイティブプロジェクト(iOS/Android)の生成・管理・ビルドを代行するツール群、およびその開発方式
+
+**公式サイト**: https://expo.dev/
+
+**本プロジェクトでの用途**: `mobile/` は Expo管理下(managed workflow)で開発する。`ios/`・`android/` フォルダはリポジトリにコミットせず、`npx expo prebuild` で必要時に自動生成する(Continuous Native Generation)。ネイティブの挙動は `mobile/app.json` とConfig Pluginで設定する
+
+**選定理由**: 姉妹プロジェクト(VoiceTranscript)が同方式で開発されており、知見を再利用できるため。詳細は `docs/design/architecture.md` の「開発方式: Expo管理下 (managed workflow) を採用」参照
+
+**関連ドキュメント**: [アーキテクチャ設計書](./architecture.md#開発方式-expo管理下-managed-workflow-を採用)、[リポジトリ構造定義書](./repository-structure.md)
+
+**関連用語**: [expo-dev-client](#expo-dev-client)、[expo-audio](#expo-audio)
+
+### expo-dev-client
+
+**定義**: Expo Go(汎用プレビューアプリ)では動かせない、カスタムネイティブモジュールを含んだアプリを実機/シミュレータで実行するための「開発ビルド」を作るExpoの仕組み
+
+**本プロジェクトでの用途**: `expo-audio` による録音機能はExpo Goでは動作しないため、開発中は `expo-dev-client` によるビルドを実機/シミュレータにインストールして動作確認する
+
+**関連用語**: [Expo (managed workflow)](#expo-managed-workflow)
+
+### expo-audio
+
+**定義**: Expo公式の音声再生・録音ライブラリ(非推奨となった`expo-av`の後継)
+
+**公式サイト**: https://docs.expo.dev/versions/latest/sdk/audio/
+
+**本プロジェクトでの用途**: 練習用音声の再生(速度変更・シーク含む)とユーザー発話の録音を実装するために使用する暫定推奨ライブラリ
+
+**選定理由**: 詳細な調査結果・比較は `docs/design/architecture.md` の「音声再生・録音ライブラリの選定調査」を参照
+
+**関連用語**: [PracticePlaybackController](../design/functional-design.md)、[RecordingController](../design/functional-design.md)
+
 ### FastAPI
 
 **定義**: Python製の高速なWebフレームワーク
@@ -333,6 +367,9 @@ throw new PermissionDeniedError('microphone');
 
 ### A-Z
 - [AudioLoadError](#audioloaderror) - エラー・例外
+- [Expo (managed workflow)](#expo-managed-workflow) - 技術用語
+- [expo-audio](#expo-audio) - 技術用語
+- [expo-dev-client](#expo-dev-client) - 技術用語
 - [FastAPI](#fastapi) - 技術用語
 - [MVP](#mvp) - 略語
 - [P0 / P1 / P2](#p0--p1--p2) - 略語

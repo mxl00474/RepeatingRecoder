@@ -18,10 +18,13 @@ RepeatingRecoder/
 │   │   ├── services/           # 波形生成など、UIに依存しない処理
 │   │   ├── types/              # ドメイン型定義
 │   │   └── App.tsx             # アプリのエントリーポイント
-│   ├── ios/                    # iOSネイティブプロジェクト(React Native CLI標準)
-│   ├── android/                # Androidネイティブプロジェクト(React Native CLI標準)
+│   ├── app.json                 # Expo設定ファイル(アプリ名、権限、Config Plugin等)
+│   ├── eas.json                 # EAS Build(クラウドビルド)のプロファイル設定
+│   ├── plugins/                 # カスタムConfig Plugin(標準のConfig Pluginで足りない場合)
 │   ├── package.json
 │   └── tsconfig.json
+│   # ios/ / android/ はコミットしない(Expo管理下・Continuous Native Generation。
+│   # 必要時に `npx expo prebuild` で自動生成。docs/design/architecture.md 参照)
 ├── backend/                    # Python FastAPI バックエンド(MVPスコープ外、将来用に予約)
 │   ├── Dockerfile
 │   └── .dockerignore
@@ -225,7 +228,6 @@ CLAUDE.md基準(関数50行以内推奨/ファイル300行以下推奨)に従う
 `.gitignore` / `.prettierignore` はリポジトリ直下のものに加え、`mobile/` 配下では以下も除外する:
 
 - `mobile/node_modules/`
-- `mobile/ios/Pods/`(CocoaPods生成物)
-- `mobile/ios/build/`, `mobile/android/build/`, `mobile/android/app/build/`
-- `mobile/.expo/`(Expoを利用する場合)
+- `mobile/ios/`, `mobile/android/`(Expo管理下のためコミットしない。`npx expo prebuild` で自動生成される)
+- `mobile/.expo/`(Expo CLIのローカルキャッシュ)
 - `mobile/coverage/`(Vitestカバレッジレポート)

@@ -1,7 +1,7 @@
 # 開発ガイドライン (Development Guidelines)
 
 > **対象プロジェクト**: Repeating Recorder
-> **技術スタック**: React Native (TypeScript) + (将来) FastAPI (Python)
+> **技術スタック**: React Native (TypeScript, Expo管理下) + (将来) FastAPI (Python)
 > **最終更新**: 2026-09-20
 
 ---
@@ -946,7 +946,7 @@ pip install -r requirements.txt
 > | `npm install` | 新しいパッケージを追加するとき (`npm install <pkg>`) |
 > | `npm install` (引数なし) | **通常は非推奨**: `package-lock.json` が意図せず書き換えられる可能性がある。ただし root の Husky 初期セットアップのみ例外 |
 >
-> **⚠️ React Native / Expo パッケージを追加するときは `npx expo install` を使うこと(Expoを採用する場合)**:
+> **⚠️ React Native / Expo パッケージを追加するときは `npx expo install` を使うこと**(本プロジェクトはExpo管理下で開発する。`docs/design/architecture.md` の「開発方式: Expo管理下 (managed workflow) を採用」参照):
 >
 > `npm install <pkg>` は npm の最新バージョンを取得するが、Expo SDK との互換バージョンとは異なる場合がある。
 > `npx expo install` は `bundledNativeModules.json` を参照して Expo SDK と互換性のあるバージョンを自動選択するため、
