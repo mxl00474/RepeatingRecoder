@@ -22,7 +22,8 @@
           "microphonePermission": "リピーティング練習の発話を録音するためにマイクを使用します。"
         }
       ],
-      "./plugins/withAndroidApplicationIdSuffix"
+      "./plugins/withAndroidApplicationIdSuffix",
+      "./plugins/withGradleParallelDisabled"
     ]
   }
 }
