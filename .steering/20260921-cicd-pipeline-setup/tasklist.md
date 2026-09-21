@@ -77,7 +77,19 @@
 
 - [x] `CLAUDE.md` のディレクトリ構造表が新規ファイルと矛盾しないことを確認(`deploy-android.md` / `cd-notifications.md` は既に記載済みのため変更不要)
 - [x] 変更を追加コミットとしてpush(過去のコミットを打ち消すのではなく、訂正の経緯が分かる形で積む)
-- [x] 実装後の振り返り(このファイルの下部に記録)
+
+## フェーズ8: PR作成・CI failure対応
+
+- [x] PR #4 を作成(base: `develop`、curl + GH_TOKEN、CLAUDE.mdのPR作成ルールに従う)
+- [x] `subscribe_pr_activity` でPR活動の監視を開始
+- [x] Mobile CI(`mobile-ci.yml`)が失敗(このPRで初めて`mobile/**`に変更を含むコミットをpushしたため発火)
+  - [x] ログを確認し、原因を特定: `mobile/plugins/withAndroidApplicationIdSuffix.js`(CommonJS形式)に対し、`mobile/eslint.config.js`がCommonJS用の例外設定を持っていなかったため`@typescript-eslint/no-require-imports` / `no-undef`でlintエラー
+  - [x] 姉妹プロジェクトの`eslint.config.mjs`を確認し、`plugins/**/*.js`向けの例外設定(`sourceType: 'commonjs'`、`module`/`require`グローバル、`no-require-imports`オフ)が既にあることを確認
+  - [x] `mobile/eslint.config.js`に同様の例外を追加
+  - [x] ローカルで`npm run lint` / `npm run typecheck` / `npm run test:coverage`を実行し、すべて成功することを確認してからpush
+  - [x] pushしたコミット(`6f2fc7f`)でMobile CIが成功することを確認
+- [x] PRのタイトル・本文を最終構成に合わせて更新(curl + GH_TOKENでPATCH)
+- [x] `.steering/`にCI修正の経緯を追記(このタスクリスト自身の更新。ユーザーからの「Steeringファイルは更新されてますか?」という指摘を受けて追記)
 
 ---
 
@@ -101,18 +113,24 @@
 **技術的理由でスキップしたタスク**:
 - なし。2回の誤りはいずれも要求の読み違いによるものであり、削除・作り直しという形で全タスクを完了させた
 
+**PR作成後に発生した問題**:
+- PR #4 作成後、`mobile/**`に変更を含む初めてのpush(develop=release/feature=debug構成への訂正コミット)で、初めて既存の`mobile-ci.yml`(Lint/Type Check/Test)が発火し、lintエラーで失敗した。原因は新規追加した`mobile/plugins/withAndroidApplicationIdSuffix.js`(CommonJS形式)に対し、`mobile/eslint.config.js`がCommonJS用の例外を持っていなかったこと。姉妹プロジェクトの`eslint.config.mjs`を確認し、同様の`plugins/**/*.js`向け例外を追加して修正・pushし、CI成功を確認した(コミット`6f2fc7f`)
+
 ### 学んだこと
 
 **技術的な学び**:
 - Expo(Continuous Native Generation)で生成される`android/app/build.gradle`は、標準テンプレートの時点で`buildTypes.release`が`signingConfigs.debug`(自動生成されるdebug鍵)を使う設定になっている。そのため「JSを埋め込んだ単体起動可能なビルド」を得るために必ずしも専用の署名鍵管理(Secret Manager等)が必要なわけではなく、まず`assembleRelease`(debug鍵のまま)から始め、ストア提出が必要になった段階で実署名鍵に切り替える、という段階的な構成が取れる
 - Config Pluginで`build.gradle`のテキストを書き換える際、`signingConfigs { debug {...} }`のように同名のサブブロックが複数箇所に存在しうるため、単純な文字列検索/置換ではなく、対象ブロック(`buildTypes`)の範囲を中括弧の深さで特定してからその内部のみを操作する必要がある。これは実際に生成された`build.gradle`を確認して初めて気づけた
 - 「コードを読まずに姉妹プロジェクトの意図を要約して適用する」よりも、「実際に依存関係をインストールして手を動かし、生成物を目で確認する」方が、このような自然文の要求の解釈ミスを実装段階で検出できる(今回はビルド実行はできないが、`expo prebuild`だけは実際に動かして検証できた)
+- Config Plugin(CommonJS形式の`.js`ファイル)をTypeScript/ESMプロジェクトに追加する際は、ESLintのモジュール形式(`sourceType`)例外を同時に用意しないとlintが壊れる。今回は既存の`mobile-ci.yml`のpathsフィルタ(`mobile/**`)によりPR作成直後ではなく`mobile/**`を含むpush時に初めて検出された。姉妹プロジェクトに同種のファイル(`plugins/withAndroidGradleTuning.js`)と対応するESLint例外が既にあったため、それを移植する形で解決できた
 
 **プロセス上の改善点**:
 - 「AをBの場合のみ使う」「develop/feature/mainでそれぞれ何をする」のような複数の条件・分岐を含む要求は、実装前に表形式で復唱し、ユーザーに一度確認を取ってから着手すべきだった。今回は2度とも「妥当に見える解釈で先に実装してしまい、後から違いを指摘される」という順序になり、手戻りが発生した
 - 一方で、今回のように手戻りが発生した場合でも、削除→作り直しを明確に行い、`.steering/`の改訂履歴・振り返りに経緯を残すことで、後から見返した時に「なぜ今の構成になっているか」が追跡可能な状態を保てた
+- 新規にCommonJS形式のファイル(Config Plugin等)をTypeScript/ESMベースのプロジェクトに追加する際は、追加と同時にESLint設定の例外要否を確認すべきだった。姉妹プロジェクトに同種のファイルがあり、その`eslint.config.mjs`も参照可能だったため、事前に気づけた可能性がある
 
 ### 次回への改善提案
 - ブランチ運用のような分岐の多い要求は、実装前に「ブランチ × ビルド方式 × トリガー × 成果物」の対応表を作ってユーザーに提示し、一度合意を得てから実装に着手する
 - `main`ブランチのビルド・デプロイ方式(EAS Build、将来のGoogle Play / Play Store自動デプロイ、実署名鍵の管理)を正式に整備する際は、`docs/operations/deploy-android.md`とは別のドキュメントとして新規に作成すること。本書の「対象範囲」を書き換えて混在させないこと
 - Config Plugin等、実際に生成物を確認しないと正しさを検証できない変更を行う場合は、可能な限り実際に依存関係をインストールしてビルド設定を生成し、目視確認してからコミットすること(今回のように、思い込みでの実装は事故のもとになる)
+- 新しいファイル形式(CommonJS等、既存コードベースの標準と異なる形式)を追加する際は、pushする前にローカルで対象プロジェクトのlint/typecheck/testを一通り実行し、CI依存で発見するのではなく手元で検出する習慣を徹底すること
