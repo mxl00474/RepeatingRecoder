@@ -127,6 +127,22 @@ gcloud projects add-iam-policy-binding $PROJECT_ID \
   --member="serviceAccount:cloud-build-android@${PROJECT_ID}.iam.gserviceaccount.com" \
   --role="roles/logging.logWriter"
 
+# ソース転送用バケットを作成(手順3のキャッシュ・成果物バケットより先にここで作る)。
+# gcloud builds submit は --gcs-source-staging-dir を指定しない場合、
+# <プロジェクトID>_cloudbuild という自動生成バケットにソースをアップロードするが、
+# このバケットには cloud-build-android からの読み取り権限が無く
+# "could not resolve source: ... storage.objects.get ..." で失敗するため、
+# 権限を制御できる専用バケットを明示的に使う。
+gcloud storage buckets create gs://repeatingrecorder-build-cloudbuild-source \
+  --project=$PROJECT_ID \
+  --location=$REGION \
+  --uniform-bucket-level-access
+
+# 上記バケットからソースコードを読み取る権限(Cloud Build本体がcloud-build-androidとして取得するため)
+gcloud storage buckets add-iam-policy-binding gs://repeatingrecorder-build-cloudbuild-source \
+  --member="serviceAccount:cloud-build-android@${PROJECT_ID}.iam.gserviceaccount.com" \
+  --role="roles/storage.objectViewer"
+
 # Artifact Registryリポジトリを作成(Dockerイメージ格納用)
 gcloud artifacts repositories create android-build \
   --repository-format=docker \
@@ -143,20 +159,23 @@ gcloud artifacts repositories add-iam-policy-binding android-build \
 # イメージをビルドしてpush(ローカルDocker不要、Cloud Build自体でビルドする)。
 # --service-accountを指定する場合はoptions.loggingの明示が必須のため、
 # `--tag`のショートハンドではなく専用の設定ファイル(cloudbuild-builder-image.yaml)を使う。
+# --gcs-source-staging-dirで上記の専用バケットを明示することで、
+# cloud-build-androidが読み取れない自動生成バケットへのフォールバックを避ける。
 gcloud builds submit cloudbuild/android \
   --config=cloudbuild/android/cloudbuild-builder-image.yaml \
   --project=$PROJECT_ID \
   --service-account="projects/${PROJECT_ID}/serviceAccounts/cloud-build-android@${PROJECT_ID}.iam.gserviceaccount.com" \
+  --gcs-source-staging-dir="gs://repeatingrecorder-build-cloudbuild-source/source" \
   --substitutions="_IMAGE=${REGION}-docker.pkg.dev/${PROJECT_ID}/android-build/android-builder:latest"
 ```
 
-> 📌 `cloudbuild/android/Dockerfile`(Android SDKバージョンやNode.jsバージョン)を変更した場合、最後の`gcloud builds submit`コマンドを再実行してイメージを更新すること(サービスアカウント作成・権限付与は初回のみでよい)。
+> 📌 `cloudbuild/android/Dockerfile`(Android SDKバージョンやNode.jsバージョン)を変更した場合、最後の`gcloud builds submit`コマンドを再実行してイメージを更新すること(サービスアカウント作成・権限付与・バケット作成は初回のみでよい)。
 
 ---
 
-## 手順3: キャッシュ・成果物・ソース転送用GCSバケットの作成
+## 手順3: キャッシュ・成果物用GCSバケットの作成
 
-`develop`用・`feature/*`用の両ビルドで共用する。
+`develop`用・`feature/*`用の両ビルドで共用する。ソース転送用バケット(`repeatingrecorder-build-cloudbuild-source`)は手順2で作成済み。
 
 ```bash
 PROJECT_ID=repeatingrecorder-build
@@ -173,15 +192,9 @@ gcloud storage buckets create gs://repeatingrecorder-build-android-artifacts \
   --project=$PROJECT_ID \
   --location=$REGION \
   --uniform-bucket-level-access
-
-# gcloud builds submit がソースコード(リポジトリのtarball)をCloud Buildへ渡すための一時置き場
-gcloud storage buckets create gs://repeatingrecorder-build-cloudbuild-source \
-  --project=$PROJECT_ID \
-  --location=$REGION \
-  --uniform-bucket-level-access
 ```
 
-> 📌 `gcloud builds submit`は、`--gcs-source-staging-dir`を指定しない場合、`<プロジェクトID>_cloudbuild`という名前のバケットを自動生成してソースの転送に使おうとする。デフォルトの自動生成バケットにアクセスできないGitHub Actions実行時のエラーを避けるため、本手順書では用途を限定した専用バケット(上記)を明示的に指定する構成にしている。
+> 📌 `gcloud builds submit`は、`--gcs-source-staging-dir`を指定しない場合、`<プロジェクトID>_cloudbuild`という名前のバケットを自動生成してソースの転送に使おうとする。この自動生成バケットには`cloud-build-android`からの読み取り権限が無く、GitHub Actions実行時・手順2の手動実行時のいずれでもエラーになるため、本手順書では用途を限定した専用バケット(手順2で作成した`repeatingrecorder-build-cloudbuild-source`)を明示的に指定する構成にしている。
 >
 > `gcloud builds submit`はアップロード前に**バケット自体の存在確認**(`storage.buckets.get`)を行う。`roles/storage.objectAdmin`は「オブジェクト(ファイル)」に対する権限(`storage.objects.*`)のみで`storage.buckets.get`を含まないため、これだけでは`storage.buckets.get`が拒否され、`The user is forbidden from accessing the bucket [...]. ... "serviceusage.services.use" ...`という(実態とは異なる原因を示唆する)汎用エラーになる。手順4で`roles/storage.legacyBucketReader`をあわせて付与することで解消する。
 
@@ -207,7 +220,7 @@ gcloud storage buckets update gs://repeatingrecorder-build-android-artifacts \
 
 ### Cloud Buildの実行用サービスアカウント(手順2で作成済み、残りの権限を付与)
 
-`cloud-build-android`サービスアカウント自体と、Artifact Registryへのpush権限・ログ書き込み権限は手順2で付与済み。ここでは残りの権限(GCSバケットへのアクセス)を付与する。
+`cloud-build-android`サービスアカウント自体と、Artifact Registryへのpush権限・ログ書き込み権限・ソース転送用バケットの読み取り権限は手順2で付与済み。ここでは残りの権限(キャッシュ・成果物バケットへのアクセス)を付与する。
 
 ```bash
 PROJECT_ID=repeatingrecorder-build
@@ -219,11 +232,6 @@ gcloud storage buckets add-iam-policy-binding gs://repeatingrecorder-build-andro
 gcloud storage buckets add-iam-policy-binding gs://repeatingrecorder-build-android-artifacts \
   --member="serviceAccount:cloud-build-android@${PROJECT_ID}.iam.gserviceaccount.com" \
   --role="roles/storage.objectAdmin"
-
-# ソース転送用バケットからソースコードを取得する権限
-gcloud storage buckets add-iam-policy-binding gs://repeatingrecorder-build-cloudbuild-source \
-  --member="serviceAccount:cloud-build-android@${PROJECT_ID}.iam.gserviceaccount.com" \
-  --role="roles/storage.objectViewer"
 ```
 
 > 📌 `cloud-build-android`はArtifact Registryに対して(手順2で付与した)`roles/artifactregistry.writer`を持っており、これは書き込み権限に読み取り(pull)権限も含む。そのため、後述のCI実行時にこのSAがビルド用イメージをpullする用途もこの権限でカバーされ、別途`artifactregistry.reader`を付与する必要はない。
@@ -350,7 +358,7 @@ gcloud iam service-accounts add-iam-policy-binding \
 | `vars.CLOUDBUILD_BUILDER_IMAGE` | Variable | 手順2・6(手順2でpushしたイメージ) |
 | `vars.CLOUDBUILD_CACHE_BUCKET` | Variable | 手順3・6(手順3で作成したキャッシュ用バケット) |
 | `vars.CLOUDBUILD_ARTIFACT_BUCKET` | Variable | 手順3・6(手順3で作成した成果物用バケット) |
-| `vars.CLOUDBUILD_STAGING_BUCKET` | Variable | 手順3・6(手順3で作成したソース転送用バケット) |
+| `vars.CLOUDBUILD_STAGING_BUCKET` | Variable | 手順2・6(手順2で作成したソース転送用バケット) |
 
 ### ジョブのステップ内訳
 

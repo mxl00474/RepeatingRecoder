@@ -127,7 +127,21 @@
   - [x] 「実行前チェックリスト」表の`CLOUDBUILD_SERVICE_ACCOUNT`の設定元を「手順4」→「手順2」に修正
   - [x] トラブルシューティングに上記2つのエラーメッセージと対処を追加
 - [x] YAML構文検証(`python3 -c "import yaml; ..."`)
-- [ ] ユーザーによる実際の再実行結果の確認待ち(このタスクリストは提案時点のものであり、実際に動作したかどうかは次のユーザーフィードバックで確定する)
+- [x] ユーザーが実際に再実行し、3件目のエラーが発生(下記フェーズ11)
+
+## フェーズ11: 3件目のエラー(ソース転送用バケットへのアクセス権限)の修正
+
+`--service-account`指定・`cloudbuild-builder-image.yaml`利用後、ソースのアップロード自体は成功したが、Cloud Build本体(`cloud-build-android`として実行)がアップロード済みソースを読み取れず`could not resolve source: ... storage.objects.get ... denied`で失敗した。
+
+- [x] 原因を特定: `--gcs-source-staging-dir`未指定のため、`gcloud`が自動生成する`<プロジェクトID>_cloudbuild`バケットにソースがアップロードされたが、`cloud-build-android`にはこの自動生成バケットへの読み取り権限が無い
+- [x] 手順3で作成する予定だった専用のソース転送用バケット(`repeatingrecorder-build-cloudbuild-source`)を手順2に前倒しし、`cloud-build-android`への読み取り権限(`roles/storage.objectViewer`)も手順2側で付与するよう変更
+- [x] 手順2のビルドコマンドに`--gcs-source-staging-dir`を追加し、自動生成バケットへのフォールバックを避ける
+- [x] 手順3から重複したバケット作成を削除(見出しも「キャッシュ・成果物・ソース転送用GCSバケットの作成」→「キャッシュ・成果物用GCSバケットの作成」に変更)
+- [x] 手順4から重複した`cloud-build-android`へのソース転送用バケット読み取り権限付与を削除
+- [x] 「実行前チェックリスト」表の`CLOUDBUILD_STAGING_BUCKET`の設定元を「手順3」→「手順2」に修正
+- [x] 手順番号(手順1〜7)自体は変更せず、各手順の中身の順序のみ入れ替えたことを確認(`## 手順`見出しの一覧を`grep`して1〜7が揃っていることを確認)
+- [x] YAML構文検証
+- [ ] ユーザーによる実際の再実行結果の確認待ち
 
 ---
 
