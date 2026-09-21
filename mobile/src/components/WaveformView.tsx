@@ -75,7 +75,7 @@ export function WaveformView({
     >
       <Svg
         width="100%"
-        height={VIEW_BOX_HEIGHT}
+        height="100%"
         viewBox={`0 0 100 ${VIEW_BOX_HEIGHT}`}
         preserveAspectRatio="none"
       >
@@ -114,7 +114,7 @@ export function WaveformView({
 const styles = StyleSheet.create({
   container: {
     width: '100%',
-    height: VIEW_BOX_HEIGHT,
+    flex: 1,
   },
   messageOverlay: {
     position: 'absolute',

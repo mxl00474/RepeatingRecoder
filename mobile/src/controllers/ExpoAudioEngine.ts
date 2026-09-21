@@ -59,6 +59,15 @@ function toPlaybackHandle(player: AudioPlayer): PlaybackHandle {
       }, POSITION_UPDATE_INTERVAL_MS);
       return () => clearInterval(intervalId);
     },
+    onPlaybackFinished: (listener) => {
+      const subscription = player.addListener(
+        'playbackStatusUpdate',
+        (status) => {
+          if (status.didJustFinish) listener();
+        }
+      );
+      return () => subscription.remove();
+    },
     unload: async () => {
       player.remove();
     },

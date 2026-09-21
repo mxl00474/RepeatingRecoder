@@ -34,6 +34,7 @@ function createFakePlaybackHandle(): PlaybackHandle & {
     setPlaybackRate: vi.fn().mockResolvedValue(undefined),
     unload: vi.fn().mockResolvedValue(undefined),
     onPositionChange: vi.fn(() => unsubscribePosition),
+    onPlaybackFinished: vi.fn(() => () => {}),
     unsubscribePosition,
   };
 }

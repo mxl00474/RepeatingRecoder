@@ -10,8 +10,10 @@ const DUMMY_WAVEFORM: WaveformData = { peaks: [0.1, 0.2], sampleCount: 2 };
 
 function createFakeHandle(): PlaybackHandle & {
   emitPosition: (positionMs: number) => void;
+  emitFinished: () => void;
 } {
   let positionListener: ((positionMs: number) => void) | null = null;
+  let finishedListener: (() => void) | null = null;
   return {
     play: vi.fn().mockResolvedValue(undefined),
     pause: vi.fn().mockResolvedValue(undefined),
@@ -24,7 +26,14 @@ function createFakeHandle(): PlaybackHandle & {
         positionListener = null;
       };
     }),
+    onPlaybackFinished: vi.fn((listener: () => void) => {
+      finishedListener = listener;
+      return () => {
+        finishedListener = null;
+      };
+    }),
     emitPosition: (positionMs: number) => positionListener?.(positionMs),
+    emitFinished: () => finishedListener?.(),
   };
 }
 
@@ -258,13 +267,13 @@ describe('PracticePlaybackController', () => {
   });
 
   describe('最後まで再生後の挙動', () => {
-    it('正常系: 位置が総再生時間に達すると自動的に一時停止状態になる', async () => {
+    it('正常系: ネイティブ側の完了イベント(didJustFinish相当)で自動的に一時停止状態になる', async () => {
       // Given: 準備(60秒の音声を再生中)
       await controller.load('file://practice.mp3');
       await controller.play();
 
-      // When: 実行(終端に到達)
-      handle.emitPosition(60_000);
+      // When: 実行(終端に到達。位置の比較ではなく完了イベントで検知する)
+      handle.emitFinished();
 
       // Then: 検証
       expect(controller.getState()).toMatchObject({
@@ -277,7 +286,7 @@ describe('PracticePlaybackController', () => {
       // Given: 準備(終端到達で一時停止済み)
       await controller.load('file://practice.mp3');
       await controller.play();
-      handle.emitPosition(60_000);
+      handle.emitFinished();
       vi.mocked(handle.seekTo).mockClear();
       vi.mocked(handle.play).mockClear();
 

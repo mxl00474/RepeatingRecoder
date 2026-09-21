@@ -64,7 +64,7 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     width: '100%',
-    height: 120,
+    flex: 1,
     gap: 4,
   },
   button: {

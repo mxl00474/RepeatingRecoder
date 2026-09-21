@@ -99,6 +99,38 @@
       両パネルとも赤色である旨に更新
 - [x] 実装後の振り返り（このファイルの下部に記録）
 
+## フェーズ11: 実機検証によるフォローアップ(PR #6レビューコメント対応)
+
+PRオーナーによる実機テストで、フェーズ1〜10完了後も以下が未解消と判明したため追加対応する。
+
+- [x] 練習音声が最後まで再生後に再度再生できない問題を再修正
+  - [x] 原因調査: `onPositionChange`のポーリング値だけでは終端を確実に検知できず
+        (`currentTime`が`duration`と正確に一致するとは限らない)、以前の修正が
+        不安定だったと判明
+  - [x] `AudioEngine.PlaybackHandle`に`onPlaybackFinished`を追加
+  - [x] `ExpoAudioEngine`で`playbackStatusUpdate`の`didJustFinish`を購読するよう実装
+  - [x] `PracticePlaybackController`を`onPlaybackFinished`ベースの終端検知に変更
+  - [x] 関連テスト(`PracticePlaybackController.test.ts`他のフェイクハンドル)を更新
+- [x] 録音音声の再生ボタンが見えない問題への対応(レイアウト修正に伴い解消)
+- [x] 練習音声・録音音声ペイン間の無駄な空白を再調査・解消
+  - [x] 原因調査: `PracticePane`から`flex:1`を外した際、空白の発生箇所が
+        移動しただけで解消していなかったと判明。また`WaveformView`の高さが
+        80px固定だったため、画面の縦幅を活かせていなかった
+  - [x] `WaveformView`を固定高さからflexで親を埋める方式に変更
+  - [x] `PracticePane`/`RecordingPane`を「波形エリア:操作パネルエリア=3:1」の
+        flex比率で再構成
+  - [x] `MainScreen`の`topPane`/`bottomPane`ラッパーを廃止し、
+        `PracticePane`/`RecordingPane`を直接1:1のflexで配置
+  - [x] 「練習音声を選択」ボタンを`MainScreen`から`PracticePane`内に移動
+- [x] `RecordButton`を丸型から四角形に変更し、アイドル時はマイクアイコン、
+      録音中は四角いボタン内に赤い丸のアイコンを表示するよう変更
+- [x] Android端末でステータスバーに画面上部が被る問題を修正
+  (`Platform.OS==='android'`時に`StatusBar.currentHeight`分のpaddingTopを追加。
+  新規ライブラリ追加は行わずReact Native標準APIのみで対応)
+- [x] 上記変更に伴うテスト更新(`RecordButton.test.tsx`, `PracticePane.test.tsx`,
+      `MainScreen.integration.test.tsx`のフェイクハンドル等)
+- [x] `npm test`(82件全パス)・`npm run lint`・`npm run typecheck`の再確認
+
 ---
 
 ## 実装後の振り返り
@@ -127,6 +159,24 @@
 
 **技術的理由でスキップしたタスク**（該当する場合のみ）:
 - なし(全タスクを計画通り実装完了)。
+
+### フェーズ11追記(実機検証フォローアップ、2026-09-22)
+
+PRオーナーによる実機での動作確認で、当初「解消済み」と判断していた3件
+(練習音声の再終端問題・録音再生ボタンの非表示・無駄な空白)が実際には
+再現することが分かった。原因は以下の通りで、いずれもユニットテストの
+モック(`react-native`のフェイク実装)では検知できない、レイアウト計算や
+ネイティブAPIの実挙動に起因するものだった:
+
+- `onPositionChange`のポーリング値だけに依存した終端検知は、`currentTime`が
+  `duration`と正確に一致する保証がないため不安定だった。expo-audioが提供する
+  `didJustFinish`シグナルを使うべきだった(当初のポーリング化対応で、この
+  シグナルを提供していたイベントリスナーを丸ごと置き換えてしまったことが
+  遠因)。
+- `WaveformView`の高さが80px固定だったため、`flex`でコンテナのサイズを
+  調整しても波形エリア自体は伸長せず、結果的に「空白」を移動させただけに
+  なっていた。UIレイアウトの不具合はユニットテスト(react-test-renderer)
+  だけでは検出しにくく、実機/実ブラウザでの目視確認が重要だと再認識した。
 
 ### 学んだこと
 

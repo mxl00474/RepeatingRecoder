@@ -1,4 +1,4 @@
-import { TouchableOpacity, Text, StyleSheet } from 'react-native';
+import { TouchableOpacity, Text, View, StyleSheet } from 'react-native';
 import type { RecordingStatus } from '../types/RecordingState';
 
 export interface RecordButtonProps {
@@ -6,7 +6,10 @@ export interface RecordButtonProps {
   onPress: () => void;
 }
 
-/** 録音開始/停止ボタン。録音中は赤色で表示する(`functional-design.md`「カラーコーディング」参照)。 */
+/**
+ * 録音開始/停止ボタン。他の操作ボタン(`TransportControls`等)と統一した
+ * 四角いボタンで、録音中は四角いボタン内に赤い丸のアイコンを表示する。
+ */
 export function RecordButton({ status, onPress }: RecordButtonProps) {
   const isRecording = status === 'recording';
 
@@ -15,28 +18,34 @@ export function RecordButton({ status, onPress }: RecordButtonProps) {
       testID="record-button"
       accessibilityLabel={isRecording ? '録音停止' : '録音開始'}
       accessibilityState={{ selected: isRecording }}
-      style={[styles.button, isRecording && styles.recording]}
+      style={styles.button}
       onPress={onPress}
     >
-      <Text style={styles.label}>{isRecording ? '停止' : '録音'}</Text>
+      {isRecording ? (
+        <View testID="record-stop-icon" style={styles.stopIcon} />
+      ) : (
+        <Text style={styles.micIcon}>🎤</Text>
+      )}
     </TouchableOpacity>
   );
 }
 
 const styles = StyleSheet.create({
   button: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    backgroundColor: '#757575',
+    width: 72,
+    height: 72,
+    borderRadius: 8,
+    backgroundColor: '#e0e0e0',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  recording: {
-    backgroundColor: '#e53935',
+  micIcon: {
+    fontSize: 28,
   },
-  label: {
-    color: '#ffffff',
-    fontWeight: 'bold',
+  stopIcon: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: '#e53935',
   },
 });

@@ -46,6 +46,10 @@ export const Platform = {
     spec.ios ?? spec.default,
 };
 
+export const StatusBar = {
+  currentHeight: 0,
+};
+
 export type GestureResponderEvent = {
   nativeEvent: { locationX: number; locationY: number };
 };

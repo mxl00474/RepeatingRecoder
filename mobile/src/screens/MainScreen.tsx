@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, Platform, StatusBar, StyleSheet, View } from 'react-native';
 import { PracticePane } from '../components/PracticePane';
 import { RecordingPane } from '../components/RecordingPane';
 import type { PracticePlaybackController } from '../controllers/PracticePlaybackController';
@@ -206,43 +206,33 @@ export function MainScreen({
 
   return (
     <View testID="main-screen" style={styles.container}>
-      <View style={styles.topPane}>
-        <PracticePane
-          waveform={practiceWaveform}
-          positionMs={playbackState.positionMs}
-          durationMs={playbackState.durationMs}
-          status={playbackState.status}
-          playbackRate={playbackState.playbackRate}
-          onSeek={handleSeek}
-          onPlayPause={handlePracticePlayPause}
-          onSeekBack={handleSeekBack}
-          onSeekForward={handleSeekForward}
-          onChangeRate={handleChangeRate}
-        />
-        <TouchableOpacity
-          testID="select-practice-file-button"
-          style={styles.selectButton}
-          onPress={handleSelectPracticeFile}
-        >
-          <Text style={styles.selectButtonText}>練習音声を選択</Text>
-        </TouchableOpacity>
-      </View>
-      <View style={styles.bottomPane}>
-        <RecordingPane
-          waveform={recordingWaveform}
-          positionMs={recordingState.positionMs}
-          durationMs={recordingState.durationMs}
-          status={recordingState.status}
-          hasRecording={
-            recordingState.status !== 'recording' &&
-            recordingState.durationMs > 0
-          }
-          onRecordButtonPress={handleRecordButtonPress}
-          onPlayPause={handleRecordingPlayPause}
-          onSeekBack={handleRecordingSeekBack}
-          onSeekForward={handleRecordingSeekForward}
-        />
-      </View>
+      <PracticePane
+        waveform={practiceWaveform}
+        positionMs={playbackState.positionMs}
+        durationMs={playbackState.durationMs}
+        status={playbackState.status}
+        playbackRate={playbackState.playbackRate}
+        onSeek={handleSeek}
+        onPlayPause={handlePracticePlayPause}
+        onSeekBack={handleSeekBack}
+        onSeekForward={handleSeekForward}
+        onChangeRate={handleChangeRate}
+        onSelectFile={handleSelectPracticeFile}
+      />
+      <RecordingPane
+        waveform={recordingWaveform}
+        positionMs={recordingState.positionMs}
+        durationMs={recordingState.durationMs}
+        status={recordingState.status}
+        hasRecording={
+          recordingState.status !== 'recording' &&
+          recordingState.durationMs > 0
+        }
+        onRecordButtonPress={handleRecordButtonPress}
+        onPlayPause={handleRecordingPlayPause}
+        onSeekBack={handleRecordingSeekBack}
+        onSeekForward={handleRecordingSeekForward}
+      />
     </View>
   );
 }
@@ -251,18 +241,8 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#ffffff',
-  },
-  topPane: {
-    flex: 1,
-  },
-  bottomPane: {
-    flex: 1,
-  },
-  selectButton: {
-    alignItems: 'center',
-    padding: 8,
-  },
-  selectButtonText: {
-    color: '#212121',
+    // AndroidはOSのステータスバーに画面上部が被らないよう余白を確保する
+    // (iOSは`react-native`のデフォルトのセーフエリア挙動に委ねる)。
+    paddingTop: Platform.OS === 'android' ? (StatusBar.currentHeight ?? 0) : 0,
   },
 });

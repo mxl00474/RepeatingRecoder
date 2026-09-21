@@ -8,6 +8,8 @@ export interface PlaybackHandle {
   setPlaybackRate(rate: PlaybackRate): Promise<void>;
   /** 再生位置の変化を購読する。戻り値は購読解除関数。 */
   onPositionChange(listener: (positionMs: number) => void): () => void;
+  /** 最後まで再生し終えたことを購読する。戻り値は購読解除関数。 */
+  onPlaybackFinished(listener: () => void): () => void;
   unload(): Promise<void>;
 }
 

@@ -23,6 +23,7 @@ function clamp(value: number, min: number, max: number): number {
 export class PracticePlaybackController {
   private handle: PlaybackHandle | null = null;
   private unsubscribePosition: (() => void) | null = null;
+  private unsubscribeFinished: (() => void) | null = null;
   private state: PlaybackState = {
     status: 'idle',
     positionMs: 0,
@@ -43,16 +44,15 @@ export class PracticePlaybackController {
       await this.audioEngine.loadForPlayback(fileUri);
     this.handle = handle;
     this.unsubscribePosition = handle.onPositionChange((positionMs) => {
-      // 最後まで再生し終えた場合は一時停止状態にする(PRD「最後まで再生完了後は
-      // 一旦停止し、再度再生ボタンで先頭から再生できる」要件に対応)。
-      if (this.state.durationMs > 0 && positionMs >= this.state.durationMs) {
-        this.updateState({
-          positionMs: this.state.durationMs,
-          status: 'paused',
-        });
-        return;
-      }
       this.updateState({ positionMs });
+    });
+    // 最後まで再生し終えたら一時停止状態にする(PRD「最後まで再生完了後は
+    // 一旦停止し、再度再生ボタンで先頭から再生できる」要件に対応)。
+    // `currentTime`のポーリング値が必ずしも`duration`と正確に一致するとは
+    // 限らないため、位置の比較ではなくネイティブ側の完了イベント
+    // (`didJustFinish`)を根拠にする。
+    this.unsubscribeFinished = handle.onPlaybackFinished(() => {
+      this.updateState({ status: 'paused', positionMs: this.state.durationMs });
     });
 
     let waveform: WaveformData;
@@ -148,6 +148,8 @@ export class PracticePlaybackController {
   private async unloadCurrentHandle(): Promise<void> {
     this.unsubscribePosition?.();
     this.unsubscribePosition = null;
+    this.unsubscribeFinished?.();
+    this.unsubscribeFinished = null;
     if (this.handle) {
       await this.handle.unload();
       this.handle = null;

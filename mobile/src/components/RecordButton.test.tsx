@@ -22,7 +22,7 @@ describe('RecordButton', () => {
     expect(onPress).toHaveBeenCalledTimes(1);
   });
 
-  it('正常系: statusがidleの場合「録音」ラベルを表示する', () => {
+  it('正常系: statusがidleの場合、マイクアイコンを表示する', () => {
     // Given/When: 実行
     let renderer: TestRenderer.ReactTestRenderer;
     act(() => {
@@ -35,9 +35,12 @@ describe('RecordButton', () => {
     const button = renderer!.root.findByProps({ testID: 'record-button' });
     expect(button.props.accessibilityLabel).toBe('録音開始');
     expect(button.props.accessibilityState).toEqual({ selected: false });
+    expect(
+      renderer!.root.findAllByProps({ testID: 'record-stop-icon' })
+    ).toHaveLength(0);
   });
 
-  it('正常系: statusがrecordingの場合「停止」ラベル・selected状態になる', () => {
+  it('正常系: statusがrecordingの場合、停止アイコン(赤丸)・selected状態になる', () => {
     // Given/When: 実行
     let renderer: TestRenderer.ReactTestRenderer;
     act(() => {
@@ -50,5 +53,11 @@ describe('RecordButton', () => {
     const button = renderer!.root.findByProps({ testID: 'record-button' });
     expect(button.props.accessibilityLabel).toBe('録音停止');
     expect(button.props.accessibilityState).toEqual({ selected: true });
+    expect(
+      renderer!.root.findAllByProps(
+        { testID: 'record-stop-icon' },
+        { deep: false }
+      )
+    ).toHaveLength(1);
   });
 });

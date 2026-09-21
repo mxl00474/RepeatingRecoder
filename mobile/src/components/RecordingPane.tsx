@@ -24,7 +24,11 @@ const RECORDING_COLOR = '#fb8c00';
 /** 再生位置バーの色(練習音声・録音音声で共通の赤に統一)。 */
 const POSITION_COLOR = '#e53935';
 
-/** 録音側の波形+操作ボタンをまとめたペイン(画面下半分)。 */
+/**
+ * 録音側の波形+操作ボタンをまとめたペイン(画面下半分)。
+ * ペイン内は波形表示エリア:操作パネル表示エリア = 3:1 の比率で分割する
+ * (`PracticePane` と統一。`functional-design.md`「画面レイアウト」参照)。
+ */
 export function RecordingPane({
   waveform,
   positionMs,
@@ -38,31 +42,35 @@ export function RecordingPane({
 }: RecordingPaneProps) {
   return (
     <View testID="recording-pane" style={styles.container}>
-      <WaveformView
-        testID="recording-waveform"
-        waveform={waveform}
-        positionMs={positionMs}
-        durationMs={durationMs}
-        color={RECORDING_COLOR}
-        positionColor={POSITION_COLOR}
-        hasContent={durationMs > 0}
-      />
-      <View style={styles.recordRow}>
-        <RecordButton status={status} onPress={onRecordButtonPress} />
+      <View style={styles.waveformArea}>
+        <WaveformView
+          testID="recording-waveform"
+          waveform={waveform}
+          positionMs={positionMs}
+          durationMs={durationMs}
+          color={RECORDING_COLOR}
+          positionColor={POSITION_COLOR}
+          hasContent={durationMs > 0}
+        />
       </View>
-      {hasRecording && (
-        <View style={styles.controls}>
-          <TransportControls
-            idPrefix="recording-"
-            isPlaying={status === 'playing'}
-            onPlayPause={onPlayPause}
-            onSeekBack={onSeekBack}
-            onSeekForward={onSeekForward}
-            playAccessibilityLabel="録音の再生"
-            pauseAccessibilityLabel="一時停止"
-          />
+      <View style={styles.controlsArea}>
+        <View style={styles.recordRow}>
+          <RecordButton status={status} onPress={onRecordButtonPress} />
         </View>
-      )}
+        {hasRecording && (
+          <View style={styles.transportWrapper}>
+            <TransportControls
+              idPrefix="recording-"
+              isPlaying={status === 'playing'}
+              onPlayPause={onPlayPause}
+              onSeekBack={onSeekBack}
+              onSeekForward={onSeekForward}
+              playAccessibilityLabel="録音の再生"
+              pauseAccessibilityLabel="一時停止"
+            />
+          </View>
+        )}
+      </View>
     </View>
   );
 }
@@ -72,13 +80,21 @@ const styles = StyleSheet.create({
     flex: 1,
     padding: 12,
   },
+  waveformArea: {
+    flex: 3,
+  },
+  controlsArea: {
+    flex: 1,
+    flexDirection: 'column',
+  },
   recordRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 8,
+    marginVertical: 4,
   },
-  controls: {
-    marginTop: 12,
+  transportWrapper: {
+    flex: 1,
+    marginTop: 8,
   },
 });
