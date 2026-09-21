@@ -1,6 +1,6 @@
-# VoiceTranscript
+# RepeatingRecoder
 
-VoiceTranscript開発用レポジトリ
+Repeating Recorder(リピーティング練習用 音声比較レコーダー)開発用レポジトリ。詳細は `docs/design/product-requirements.md` を参照。
 
 ## 新しいレポジトリへのコミット方法
 ```
