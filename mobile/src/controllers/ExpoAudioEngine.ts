@@ -19,6 +19,14 @@ import type { PlaybackRate } from '../types/PlaybackState';
 const LOAD_TIMEOUT_MS = 5_000;
 const POLL_INTERVAL_MS = 50;
 
+/**
+ * 再生位置の通知間隔。`playbackStatusUpdate` イベントの発火頻度・信頼性は
+ * 音声ソースによって差が出うるため、`player.currentTime` を定期的にポーリング
+ * して位置を通知する方式に統一する(練習音声・録音再生の両方で同じ確実な
+ * 方式を使うことで、位置バーが更新されない事象を避ける)。
+ */
+const POSITION_UPDATE_INTERVAL_MS = 100;
+
 async function waitUntilLoaded(player: AudioPlayer): Promise<void> {
   const startedAt = Date.now();
   while (!player.isLoaded) {
@@ -44,11 +52,12 @@ function toPlaybackHandle(player: AudioPlayer): PlaybackHandle {
       player.setPlaybackRate(rate);
     },
     onPositionChange: (listener) => {
-      const subscription = player.addListener(
-        'playbackStatusUpdate',
-        (status) => listener(Math.round(status.currentTime * 1000))
-      );
-      return () => subscription.remove();
+      const intervalId = setInterval(() => {
+        if (player.isLoaded) {
+          listener(Math.round(player.currentTime * 1000));
+        }
+      }, POSITION_UPDATE_INTERVAL_MS);
+      return () => clearInterval(intervalId);
     },
     unload: async () => {
       player.remove();

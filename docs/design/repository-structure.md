@@ -53,8 +53,10 @@ mobile/src/
 │   ├── RecordingPane.test.tsx
 │   ├── WaveformView.tsx
 │   ├── WaveformView.test.tsx
-│   ├── PlaybackControls.tsx
-│   ├── PlaybackControls.test.tsx
+│   ├── TransportControls.tsx
+│   ├── TransportControls.test.tsx
+│   ├── PlaybackRateControls.tsx
+│   ├── PlaybackRateControls.test.tsx
 │   ├── RecordButton.tsx
 │   └── RecordButton.test.tsx
 ├── controllers/
@@ -73,7 +75,8 @@ mobile/src/
 │   ├── PlaybackState.ts
 │   ├── RecordingState.ts
 │   ├── AudioLoadError.ts
-│   └── PermissionDeniedError.ts
+│   ├── PermissionDeniedError.ts
+│   └── TrackNotLoadedError.ts
 └── App.tsx
 ```
 
@@ -103,17 +106,18 @@ screens/
 **役割**: 複数画面から再利用されうる、状態を持たない/薄いUI部品を配置する
 
 **配置ファイル**:
-- `PracticePane.tsx`: 練習音声側の波形+操作ボタンをまとめたペイン(機能設計書「MainScreenの責務」参照)。`WaveformView`と`PlaybackControls`を内包する
-- `RecordingPane.tsx`: 録音側の波形+操作ボタンをまとめたペイン。`WaveformView`と`RecordButton`を内包する
-- `WaveformView.tsx`: 波形データ(`WaveformData`)と再生位置を受け取り描画するプレゼンテーショナルコンポーネント
-- `PlaybackControls.tsx`: 再生/一時停止/早送り/巻き戻し/速度選択ボタン群
+- `PracticePane.tsx`: 練習音声側の波形+操作ボタンをまとめたペイン(機能設計書「MainScreenの責務」参照)。`WaveformView`と`TransportControls`/`PlaybackRateControls`を内包する
+- `RecordingPane.tsx`: 録音側の波形+操作ボタンをまとめたペイン。`WaveformView`と`RecordButton`/`TransportControls`を内包する
+- `WaveformView.tsx`: 波形データ(`WaveformData`)と再生位置を受け取り描画するプレゼンテーショナルコンポーネント。波形が空の場合の代替メッセージ表示にも対応
+- `TransportControls.tsx`: 戻る/再生・一時停止/進むボタン群(練習音声・録音音声で共通利用)
+- `PlaybackRateControls.tsx`: 「再生速度」ラベル付きの再生速度選択ボタン群(練習音声用)
 - `RecordButton.tsx`: 録音開始/停止ボタン
 
 **命名規則**:
 - PascalCase(例: `WaveformView.tsx`)
 
 **依存関係**:
-- 依存可能: `types/`。`PracticePane`/`RecordingPane`は同じ`components/`内の`WaveformView`/`PlaybackControls`/`RecordButton`に依存してよい(コンポーネントの合成)
+- 依存可能: `types/`。`PracticePane`/`RecordingPane`は同じ`components/`内の`WaveformView`/`TransportControls`/`PlaybackRateControls`/`RecordButton`に依存してよい(コンポーネントの合成)
 - 依存禁止: `controllers/`, `services/`(コンポーネントはpropsで受け取ったデータ・コールバックのみを扱い、ロジックを持たない)
 
 **例**:
@@ -125,8 +129,10 @@ components/
 ├── RecordingPane.test.tsx
 ├── WaveformView.tsx
 ├── WaveformView.test.tsx
-├── PlaybackControls.tsx
-├── PlaybackControls.test.tsx
+├── TransportControls.tsx
+├── TransportControls.test.tsx
+├── PlaybackRateControls.tsx
+├── PlaybackRateControls.test.tsx
 ├── RecordButton.tsx
 └── RecordButton.test.tsx
 ```
@@ -182,7 +188,7 @@ services/
 
 **配置ファイル**:
 - `PracticeTrack.ts`, `Recording.ts`, `WaveformData.ts`, `PlaybackState.ts`, `RecordingState.ts`
-- カスタムエラークラス(`AudioLoadError.ts`, `PermissionDeniedError.ts`)もここに配置する(専用の`errors/`ディレクトリは設けず、エラー型もドメイン型の一種として扱う)
+- カスタムエラークラス(`AudioLoadError.ts`, `PermissionDeniedError.ts`, `TrackNotLoadedError.ts`)もここに配置する(専用の`errors/`ディレクトリは設けず、エラー型もドメイン型の一種として扱う)
 
 **命名規則**:
 - PascalCase(型名とファイル名を一致させる)
@@ -200,7 +206,8 @@ types/
 ├── PlaybackState.ts
 ├── RecordingState.ts
 ├── AudioLoadError.ts
-└── PermissionDeniedError.ts
+├── PermissionDeniedError.ts
+└── TrackNotLoadedError.ts
 ```
 
 ### plugins/(`mobile/` 直下、該当する場合)

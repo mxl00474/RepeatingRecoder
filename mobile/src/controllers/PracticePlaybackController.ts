@@ -6,6 +6,7 @@ import { SEEK_STEP_MS } from '../types/PlaybackState';
 import type { WaveformData } from '../types/WaveformData';
 import { EMPTY_WAVEFORM } from '../types/WaveformData';
 import { AudioLoadError } from '../types/AudioLoadError';
+import { TrackNotLoadedError } from '../types/TrackNotLoadedError';
 import { generateId } from '../services/generateId';
 
 /** 波形バーの表示本数(`functional-design.md`「アルゴリズム設計」の例に準拠)。 */
@@ -42,6 +43,15 @@ export class PracticePlaybackController {
       await this.audioEngine.loadForPlayback(fileUri);
     this.handle = handle;
     this.unsubscribePosition = handle.onPositionChange((positionMs) => {
+      // 最後まで再生し終えた場合は一時停止状態にする(PRD「最後まで再生完了後は
+      // 一旦停止し、再度再生ボタンで先頭から再生できる」要件に対応)。
+      if (this.state.durationMs > 0 && positionMs >= this.state.durationMs) {
+        this.updateState({
+          positionMs: this.state.durationMs,
+          status: 'paused',
+        });
+        return;
+      }
       this.updateState({ positionMs });
     });
 
@@ -83,6 +93,14 @@ export class PracticePlaybackController {
 
   async play(): Promise<void> {
     const handle = this.requireHandle();
+    // 最後まで再生し終えた状態からの再生は、先頭にシークしてから開始する。
+    if (
+      this.state.durationMs > 0 &&
+      this.state.positionMs >= this.state.durationMs
+    ) {
+      await handle.seekTo(0);
+      this.updateState({ positionMs: 0 });
+    }
     await handle.play();
     this.updateState({ status: 'playing' });
   }
@@ -122,7 +140,7 @@ export class PracticePlaybackController {
 
   private requireHandle(): PlaybackHandle {
     if (!this.handle) {
-      throw new Error('練習音声が読み込まれていません');
+      throw new TrackNotLoadedError('practice');
     }
     return this.handle;
   }

@@ -11,6 +11,7 @@ import type { WaveformData } from '../types/WaveformData';
 import { EMPTY_WAVEFORM } from '../types/WaveformData';
 import { AudioLoadError } from '../types/AudioLoadError';
 import { PermissionDeniedError } from '../types/PermissionDeniedError';
+import { TrackNotLoadedError } from '../types/TrackNotLoadedError';
 
 export interface MainScreenProps {
   practicePlaybackController: PracticePlaybackController;
@@ -81,6 +82,15 @@ export function MainScreen({
             { text: 'キャンセル', style: 'cancel' },
             { text: '設定を開く', onPress: () => void openAppSettings() },
           ]);
+          return;
+        }
+        if (error instanceof TrackNotLoadedError) {
+          Alert.alert(
+            error.message,
+            error.target === 'practice'
+              ? '先に「練習音声を選択」ボタンでファイルを選択してください'
+              : '録音ボタンで発話を録音してください'
+          );
           return;
         }
         // 予期しないエラーは状態をリセットせずログにのみ記録し、
@@ -184,6 +194,16 @@ export function MainScreen({
     [runAction, recordingState.status, recordingController]
   );
 
+  const handleRecordingSeekBack = useCallback(
+    () => runAction(() => recordingController.seekBy(-SEEK_STEP_MS)),
+    [runAction, recordingController]
+  );
+
+  const handleRecordingSeekForward = useCallback(
+    () => runAction(() => recordingController.seekBy(SEEK_STEP_MS)),
+    [runAction, recordingController]
+  );
+
   return (
     <View testID="main-screen" style={styles.container}>
       <View style={styles.topPane}>
@@ -204,7 +224,7 @@ export function MainScreen({
           style={styles.selectButton}
           onPress={handleSelectPracticeFile}
         >
-          <Text>練習音声を選択</Text>
+          <Text style={styles.selectButtonText}>練習音声を選択</Text>
         </TouchableOpacity>
       </View>
       <View style={styles.bottomPane}>
@@ -219,6 +239,8 @@ export function MainScreen({
           }
           onRecordButtonPress={handleRecordButtonPress}
           onPlayPause={handleRecordingPlayPause}
+          onSeekBack={handleRecordingSeekBack}
+          onSeekForward={handleRecordingSeekForward}
         />
       </View>
     </View>
@@ -228,6 +250,7 @@ export function MainScreen({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    backgroundColor: '#ffffff',
   },
   topPane: {
     flex: 1,
@@ -238,5 +261,8 @@ const styles = StyleSheet.create({
   selectButton: {
     alignItems: 'center',
     padding: 8,
+  },
+  selectButtonText: {
+    color: '#212121',
   },
 });

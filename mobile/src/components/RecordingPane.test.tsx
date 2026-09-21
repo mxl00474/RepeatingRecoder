@@ -1,90 +1,117 @@
 import { describe, it, expect, vi } from 'vitest';
+import * as React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
 import { RecordingPane } from './RecordingPane';
 import { RecordButton } from './RecordButton';
+import { WaveformView } from './WaveformView';
 import type { WaveformData } from '../types/WaveformData';
 
 const WAVEFORM: WaveformData = { peaks: [0.4], sampleCount: 1 };
 
+function renderPane(
+  overrides: Partial<React.ComponentProps<typeof RecordingPane>> = {}
+) {
+  const props: React.ComponentProps<typeof RecordingPane> = {
+    waveform: WAVEFORM,
+    positionMs: 0,
+    durationMs: 0,
+    status: 'idle',
+    hasRecording: false,
+    onRecordButtonPress: vi.fn(),
+    onPlayPause: vi.fn(),
+    onSeekBack: vi.fn(),
+    onSeekForward: vi.fn(),
+    ...overrides,
+  };
+  let renderer: TestRenderer.ReactTestRenderer;
+  act(() => {
+    renderer = TestRenderer.create(<RecordingPane {...props} />);
+  });
+  return { renderer: renderer!, props };
+}
+
 describe('RecordingPane', () => {
-  it('正常系: hasRecordingがfalseの場合、再生ボタンを表示しない', () => {
+  it('正常系: hasRecordingがfalseの場合、再生系コントロールを表示しない', () => {
     // Given/When: 実行
-    let renderer: TestRenderer.ReactTestRenderer;
-    act(() => {
-      renderer = TestRenderer.create(
-        <RecordingPane
-          waveform={WAVEFORM}
-          positionMs={0}
-          durationMs={0}
-          status="idle"
-          hasRecording={false}
-          onRecordButtonPress={() => {}}
-          onPlayPause={() => {}}
-        />
-      );
-    });
+    const { renderer } = renderPane({ hasRecording: false });
 
     // Then: 検証
     expect(
-      renderer!.root.findAllByProps({
+      renderer.root.findAllByProps({
         testID: 'recording-play-pause-button',
       })
+    ).toHaveLength(0);
+    expect(
+      renderer.root.findAllByProps({ testID: 'recording-seek-back-button' })
     ).toHaveLength(0);
   });
 
   it('正常系: hasRecordingがtrueの場合、再生ボタンを表示しタップでonPlayPauseが呼ばれる', () => {
     // Given: 準備
-    const onPlayPause = vi.fn();
-    let renderer: TestRenderer.ReactTestRenderer;
-    act(() => {
-      renderer = TestRenderer.create(
-        <RecordingPane
-          waveform={WAVEFORM}
-          positionMs={0}
-          durationMs={5_000}
-          status="paused"
-          hasRecording={true}
-          onRecordButtonPress={() => {}}
-          onPlayPause={onPlayPause}
-        />
-      );
+    const { renderer, props } = renderPane({
+      durationMs: 5_000,
+      status: 'paused',
+      hasRecording: true,
     });
 
     // When: 実行
     act(() => {
-      renderer!.root
+      renderer.root
         .findByProps({ testID: 'recording-play-pause-button' })
         .props.onPress();
     });
 
     // Then: 検証
-    expect(onPlayPause).toHaveBeenCalledTimes(1);
+    expect(props.onPlayPause).toHaveBeenCalledTimes(1);
   });
 
-  it('正常系: 録音ボタン押下でonRecordButtonPressが呼ばれる', () => {
+  it('正常系: hasRecordingがtrueの場合、戻る/進むボタンでonSeekBack/onSeekForwardが呼ばれる', () => {
     // Given: 準備
-    const onRecordButtonPress = vi.fn();
-    let renderer: TestRenderer.ReactTestRenderer;
-    act(() => {
-      renderer = TestRenderer.create(
-        <RecordingPane
-          waveform={WAVEFORM}
-          positionMs={0}
-          durationMs={0}
-          status="idle"
-          hasRecording={false}
-          onRecordButtonPress={onRecordButtonPress}
-          onPlayPause={() => {}}
-        />
-      );
+    const { renderer, props } = renderPane({
+      durationMs: 5_000,
+      status: 'paused',
+      hasRecording: true,
     });
 
     // When: 実行
     act(() => {
-      renderer!.root.findByType(RecordButton).props.onPress();
+      renderer.root
+        .findByProps({ testID: 'recording-seek-back-button' })
+        .props.onPress();
+      renderer.root
+        .findByProps({ testID: 'recording-seek-forward-button' })
+        .props.onPress();
     });
 
     // Then: 検証
-    expect(onRecordButtonPress).toHaveBeenCalledTimes(1);
+    expect(props.onSeekBack).toHaveBeenCalledTimes(1);
+    expect(props.onSeekForward).toHaveBeenCalledTimes(1);
+  });
+
+  it('正常系: 録音ボタン押下でonRecordButtonPressが呼ばれる', () => {
+    // Given: 準備
+    const { renderer, props } = renderPane();
+
+    // When: 実行
+    act(() => {
+      renderer.root.findByType(RecordButton).props.onPress();
+    });
+
+    // Then: 検証
+    expect(props.onRecordButtonPress).toHaveBeenCalledTimes(1);
+  });
+
+  it('正常系: WaveformViewに位置バー色(赤)とhasContentを渡す', () => {
+    // Given/When: 実行
+    const { renderer } = renderPane({
+      durationMs: 5_000,
+      status: 'paused',
+      hasRecording: true,
+    });
+
+    // Then: 検証
+    const waveformView = renderer.root.findByType(WaveformView);
+    expect(waveformView.props.positionColor).toBe('#e53935');
+    expect(waveformView.props.hasContent).toBe(true);
   });
 });

@@ -9,6 +9,7 @@ import type { WaveformService } from '../services/WaveformService';
 import type { WaveformData } from '../types/WaveformData';
 import { AudioLoadError } from '../types/AudioLoadError';
 import { PermissionDeniedError } from '../types/PermissionDeniedError';
+import { TrackNotLoadedError } from '../types/TrackNotLoadedError';
 
 const DUMMY_WAVEFORM: WaveformData = { peaks: [0.3], sampleCount: 1 };
 
@@ -256,14 +257,71 @@ describe('RecordingController', () => {
       expect(controller.getState().status).toBe('paused');
     });
 
-    it('異常系: 録音がない状態でplay()を呼ぶとエラーになる', async () => {
+    it('異常系: 録音がない状態でplay()を呼ぶとTrackNotLoadedErrorになる', async () => {
       // Given: 準備
       const audioEngine = createFakeAudioEngine({ hasPermission: true });
       const controller = new RecordingController(audioEngine, waveformService);
 
       // When/Then: 実行と検証
+      await expect(controller.play()).rejects.toThrow(TrackNotLoadedError);
       await expect(controller.play()).rejects.toThrow(
-        '再生可能な録音がありません'
+        '再生できる録音がありません'
+      );
+    });
+  });
+
+  describe('seekTo / seekBy', () => {
+    it('正常系: seekTo()で指定位置に移動する', async () => {
+      // Given: 準備
+      const audioEngine = createFakeAudioEngine({ hasPermission: true });
+      const controller = new RecordingController(audioEngine, waveformService);
+      await controller.startRecording();
+      await controller.stopRecording();
+
+      // When: 実行(durationMsは5,000)
+      await controller.seekTo(3_000);
+
+      // Then: 検証
+      expect(controller.getState().positionMs).toBe(3_000);
+    });
+
+    it('境界値: seekTo()でdurationMsを超える値を指定するとdurationMsにクランプされる', async () => {
+      // Given: 準備
+      const audioEngine = createFakeAudioEngine({ hasPermission: true });
+      const controller = new RecordingController(audioEngine, waveformService);
+      await controller.startRecording();
+      await controller.stopRecording();
+
+      // When: 実行
+      await controller.seekTo(999_999);
+
+      // Then: 検証
+      expect(controller.getState().positionMs).toBe(5_000);
+    });
+
+    it('正常系: seekBy()で現在位置から±10秒移動する', async () => {
+      // Given: 準備
+      const audioEngine = createFakeAudioEngine({ hasPermission: true });
+      const controller = new RecordingController(audioEngine, waveformService);
+      await controller.startRecording();
+      await controller.stopRecording();
+      await controller.seekTo(4_000);
+
+      // When: 実行(巻き戻し。5,000msの録音のため下限0にクランプされる)
+      await controller.seekBy(-10_000);
+
+      // Then: 検証
+      expect(controller.getState().positionMs).toBe(0);
+    });
+
+    it('異常系: 再生可能な録音がない状態でseekTo()を呼ぶとTrackNotLoadedErrorになる', async () => {
+      // Given: 準備
+      const audioEngine = createFakeAudioEngine({ hasPermission: true });
+      const controller = new RecordingController(audioEngine, waveformService);
+
+      // When/Then: 実行と検証
+      await expect(controller.seekTo(1_000)).rejects.toThrow(
+        TrackNotLoadedError
       );
     });
   });

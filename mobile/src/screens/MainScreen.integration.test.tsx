@@ -204,6 +204,17 @@ describe('MainScreen 統合テスト', () => {
 
       // Then: 検証
       expect(recordingController.getState().status).toBe('playing');
+
+      // When: 実行(早送り/巻き戻し)
+      await pressAsync(renderer, 'recording-seek-forward-button');
+
+      // Then: 検証(3秒の録音に対して+10秒 → durationMsにクランプ)
+      expect(recordingController.getState().positionMs).toBe(3_000);
+
+      await pressAsync(renderer, 'recording-seek-back-button');
+
+      // Then: 検証(0にクランプ)
+      expect(recordingController.getState().positionMs).toBe(0);
     });
   });
 
@@ -308,6 +319,26 @@ describe('MainScreen 統合テスト', () => {
         '音声ファイルを読み込めませんでした。対応形式(MP3/WAV/M4A)を確認してください'
       );
       expect(practicePlaybackController.getState().status).toBe('idle');
+    });
+  });
+
+  describe('練習音声未ロード時の再生操作', () => {
+    it('ロード前に再生ボタンを押すと分かりやすいエラーダイアログを表示する', async () => {
+      // Given: 準備(練習音声を一切ロードしていない状態)
+      const renderer = renderMainScreen();
+
+      const { Alert } = await import('react-native');
+      const alertSpy = vi.mocked(Alert.alert);
+      alertSpy.mockClear();
+
+      // When: 実行(再生ボタンを押す)
+      await pressAsync(renderer, 'play-pause-button');
+
+      // Then: 検証
+      expect(alertSpy).toHaveBeenCalledWith(
+        '練習音声が選択されていません',
+        '先に「練習音声を選択」ボタンでファイルを選択してください'
+      );
     });
   });
 

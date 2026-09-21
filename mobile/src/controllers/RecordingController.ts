@@ -10,10 +10,15 @@ import type { WaveformData } from '../types/WaveformData';
 import { EMPTY_WAVEFORM } from '../types/WaveformData';
 import { AudioLoadError } from '../types/AudioLoadError';
 import { PermissionDeniedError } from '../types/PermissionDeniedError';
+import { TrackNotLoadedError } from '../types/TrackNotLoadedError';
 import { generateId } from '../services/generateId';
 
 /** 波形バーの表示本数(`PracticePlaybackController` と同一値)。 */
 const TARGET_WAVEFORM_SAMPLE_COUNT = 150;
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(Math.max(value, min), max);
+}
 
 /**
  * ユーザー発話の録音・録音音声の再生を制御するコントローラー
@@ -127,6 +132,18 @@ export class RecordingController {
     this.updateState({ status: 'paused' });
   }
 
+  async seekTo(positionMs: number): Promise<void> {
+    const handle = this.requirePlaybackHandle();
+    const clamped = clamp(positionMs, 0, this.state.durationMs);
+    await handle.seekTo(clamped);
+    this.updateState({ positionMs: clamped });
+  }
+
+  /** 早送り/巻き戻し(±10秒、練習音声と同一仕様)。 */
+  async seekBy(deltaMs: number): Promise<void> {
+    await this.seekTo(this.state.positionMs + deltaMs);
+  }
+
   /** 次回録音開始時に内部的に呼ばれる、前回の録音ファイルの破棄。 */
   async discardCurrent(): Promise<void> {
     this.unsubscribePlaybackPosition?.();
@@ -154,7 +171,7 @@ export class RecordingController {
 
   private requirePlaybackHandle(): PlaybackHandle {
     if (!this.playbackHandle) {
-      throw new Error('再生可能な録音がありません');
+      throw new TrackNotLoadedError('recording');
     }
     return this.playbackHandle;
   }
