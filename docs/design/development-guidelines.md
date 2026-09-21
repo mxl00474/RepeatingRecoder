@@ -213,7 +213,8 @@ async function handleRecordButtonPress(): Promise<void> {
     await recordingController.startRecording();
   } catch (error) {
     if (error instanceof PermissionDeniedError) {
-      // マイク権限がない場合は設定画面への導線を表示
+      // マイク権限がない場合、ダイアログの「設定を開く」から
+      // Linking.openSettings() でOSの権限設定画面へ直接遷移させる
       showPermissionDeniedDialog(error.permission);
       return;
     }
