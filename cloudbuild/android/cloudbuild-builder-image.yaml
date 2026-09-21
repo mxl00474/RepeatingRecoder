@@ -1,0 +1,17 @@
+# Androidビルド用コンテナイメージ(android-builder)をビルド・pushするためのCloud Build設定。
+# `gcloud builds submit cloudbuild/android --config=cloudbuild/android/cloudbuild-builder-image.yaml`
+# で手動実行する想定(develop/featureの実ビルドで使う cloudbuild.yaml / cloudbuild-dev-client.yaml とは別物)。
+#
+# カスタムサービスアカウント(--service-account)を指定する場合、Cloud Buildは
+# options.logging の明示(CLOUD_LOGGING_ONLY等)を要求する。`gcloud builds submit --tag=...`の
+# ショートハンドではこれを指定できないため、本ファイルを使う。
+# 詳細: docs/operations/deploy-android.md
+options:
+  logging: CLOUD_LOGGING_ONLY
+
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args: ['build', '-t', '${_IMAGE}', '.']
+
+images:
+  - '${_IMAGE}'

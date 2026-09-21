@@ -110,6 +110,25 @@
   - [x] 動作確認手順・セキュリティ考慮事項・トラブルシューティングにアプリ表示名関連の項目を追加
 - [x] `.steering/`(requirements.md・design.md・tasklist.md)を更新
 
+## フェーズ10: ユーザーの実機セットアップで発覚した手順書の不備を修正
+
+ユーザーが`deploy-android.md`に沿って実際にGCPリソースを構築する過程で、2件の実際のエラーに遭遇し、その都度修正した(このセッションにはGCPアクセス権が無く実行検証はできないため、ユーザーからの実際のエラーメッセージを一次情報として対応した)。
+
+- [x] `gcloud builds submit cloudbuild/android`が`ERROR: (gcloud.builds.submit) could not find source [cloudbuild/android]`になる件
+  - [x] 原因特定: リポジトリのルートディレクトリ以外(ホームディレクトリ)でコマンドを実行していた
+  - [x] 前提条件・トラブルシューティングに「リポジトリのルートで実行すること」を明記
+- [x] 手順2の`gcloud builds submit`(`--service-account`未指定)が`PERMISSION_DENIED: ... iam.serviceAccounts.get ...`になる件
+  - [x] 原因を推定: 作成直後のプロジェクトでCloud Buildのデフォルトサービスアカウントが存在しない/未伝播
+  - [x] ユーザーに`cloud-build-android`を先に作成し`--service-account`で明示指定する対処を提案
+- [x] 上記の再実行が`INVALID_ARGUMENT: ... build.service_account ... must ... (c) use either CLOUD_LOGGING_ONLY / NONE logging options`になる件(`--suppress-logs`では要件を満たさないことを実際のエラーで確認)
+  - [x] `gcloud builds submit --tag=...`のショートハンドでは`options.logging`を指定できないと判断し、`cloudbuild/android/cloudbuild-builder-image.yaml`(`options.logging: CLOUD_LOGGING_ONLY`を明示した専用Cloud Build設定)を新規作成
+  - [x] `docs/operations/deploy-android.md`の手順2を全面的に書き直し: `cloud-build-android`サービスアカウントの作成・Artifact Registryへの`artifactregistry.writer`付与・ログ書き込み権限付与を手順2側に前倒しし、`--config`ベースのビルドコマンドに変更
+  - [x] 手順4から重複した`cloud-build-android`の作成・`artifactregistry.reader`付与を削除し、残りのGCSバケット権限付与のみを残す(`writer`は`reader`を包含するため付与し直し不要である旨を注記)
+  - [x] 「実行前チェックリスト」表の`CLOUDBUILD_SERVICE_ACCOUNT`の設定元を「手順4」→「手順2」に修正
+  - [x] トラブルシューティングに上記2つのエラーメッセージと対処を追加
+- [x] YAML構文検証(`python3 -c "import yaml; ..."`)
+- [ ] ユーザーによる実際の再実行結果の確認待ち(このタスクリストは提案時点のものであり、実際に動作したかどうかは次のユーザーフィードバックで確定する)
+
 ---
 
 ## 実装後の振り返り

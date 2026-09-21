@@ -111,9 +111,21 @@ gcloud services enable \
 
 JDK17・Android SDK・Node.jsを含むビルド用イメージを Artifact Registry に登録する。定義は`cloudbuild/android/Dockerfile`。`develop`用・`feature/*`用の両ビルドで共用する。
 
+新規プロジェクトでは、プロジェクト作成直後は**Cloud Buildのデフォルトサービスアカウントが存在しない(または権限が伝播していない)ことがある**。`--service-account`を指定せずに`gcloud builds submit`を実行すると、このデフォルトSAへのアクセスを試みて`PERMISSION_DENIED: ... iam.serviceAccounts.get ...`のようなエラーになることがあるため、本書では最初から`cloud-build-android`サービスアカウント(手順4で本格的に権限を整備するもの)を使う。
+
 ```bash
 PROJECT_ID=repeatingrecorder-build
 REGION=asia-northeast1
+
+# Cloud Buildの実行用サービスアカウントを先に作成(手順4で残りの権限を追加する)
+gcloud iam service-accounts create cloud-build-android \
+  --project=$PROJECT_ID \
+  --display-name="Cloud Build Android runtime"
+
+# ログ書き込み権限(カスタムサービスアカウントでビルドを実行するために必須)
+gcloud projects add-iam-policy-binding $PROJECT_ID \
+  --member="serviceAccount:cloud-build-android@${PROJECT_ID}.iam.gserviceaccount.com" \
+  --role="roles/logging.logWriter"
 
 # Artifact Registryリポジトリを作成(Dockerイメージ格納用)
 gcloud artifacts repositories create android-build \
@@ -121,13 +133,24 @@ gcloud artifacts repositories create android-build \
   --location=$REGION \
   --project=$PROJECT_ID
 
-# イメージをビルドしてpush(ローカルDocker不要、Cloud Build自体でビルドする)
+# 上記リポジトリへのpush権限(このイメージのビルド用途と、後述のCI実行時のpull用途を兼ねる)
+gcloud artifacts repositories add-iam-policy-binding android-build \
+  --location=$REGION \
+  --project=$PROJECT_ID \
+  --member="serviceAccount:cloud-build-android@${PROJECT_ID}.iam.gserviceaccount.com" \
+  --role="roles/artifactregistry.writer"
+
+# イメージをビルドしてpush(ローカルDocker不要、Cloud Build自体でビルドする)。
+# --service-accountを指定する場合はoptions.loggingの明示が必須のため、
+# `--tag`のショートハンドではなく専用の設定ファイル(cloudbuild-builder-image.yaml)を使う。
 gcloud builds submit cloudbuild/android \
-  --tag=${REGION}-docker.pkg.dev/${PROJECT_ID}/android-build/android-builder:latest \
-  --project=$PROJECT_ID
+  --config=cloudbuild/android/cloudbuild-builder-image.yaml \
+  --project=$PROJECT_ID \
+  --service-account="projects/${PROJECT_ID}/serviceAccounts/cloud-build-android@${PROJECT_ID}.iam.gserviceaccount.com" \
+  --substitutions="_IMAGE=${REGION}-docker.pkg.dev/${PROJECT_ID}/android-build/android-builder:latest"
 ```
 
-> 📌 `cloudbuild/android/Dockerfile`(Android SDKバージョンやNode.jsバージョン)を変更した場合、このコマンドを再実行してイメージを更新すること。
+> 📌 `cloudbuild/android/Dockerfile`(Android SDKバージョンやNode.jsバージョン)を変更した場合、最後の`gcloud builds submit`コマンドを再実行してイメージを更新すること(サービスアカウント作成・権限付与は初回のみでよい)。
 
 ---
 
@@ -182,17 +205,12 @@ gcloud storage buckets update gs://repeatingrecorder-build-android-artifacts \
 
 `develop`用・`feature/*`用の両ワークフローで同じサービスアカウントを共用する。
 
-### Cloud Buildの実行用サービスアカウント(新規作成)
+### Cloud Buildの実行用サービスアカウント(手順2で作成済み、残りの権限を付与)
 
-ビルド自体を実行するサービスアカウントを新規作成し、GCS・Artifact Registryへのアクセス権を付与する。
+`cloud-build-android`サービスアカウント自体と、Artifact Registryへのpush権限・ログ書き込み権限は手順2で付与済み。ここでは残りの権限(GCSバケットへのアクセス)を付与する。
 
 ```bash
 PROJECT_ID=repeatingrecorder-build
-REGION=asia-northeast1
-
-gcloud iam service-accounts create cloud-build-android \
-  --project=$PROJECT_ID \
-  --display-name="Cloud Build Android runtime"
 
 # キャッシュ・成果物バケットの読み書き権限
 gcloud storage buckets add-iam-policy-binding gs://repeatingrecorder-build-android-cache \
@@ -202,23 +220,13 @@ gcloud storage buckets add-iam-policy-binding gs://repeatingrecorder-build-andro
   --member="serviceAccount:cloud-build-android@${PROJECT_ID}.iam.gserviceaccount.com" \
   --role="roles/storage.objectAdmin"
 
-# ビルド用コンテナイメージのpull権限
-gcloud artifacts repositories add-iam-policy-binding android-build \
-  --location=$REGION \
-  --project=$PROJECT_ID \
-  --member="serviceAccount:cloud-build-android@${PROJECT_ID}.iam.gserviceaccount.com" \
-  --role="roles/artifactregistry.reader"
-
 # ソース転送用バケットからソースコードを取得する権限
 gcloud storage buckets add-iam-policy-binding gs://repeatingrecorder-build-cloudbuild-source \
   --member="serviceAccount:cloud-build-android@${PROJECT_ID}.iam.gserviceaccount.com" \
   --role="roles/storage.objectViewer"
-
-# ログ書き込み権限
-gcloud projects add-iam-policy-binding $PROJECT_ID \
-  --member="serviceAccount:cloud-build-android@${PROJECT_ID}.iam.gserviceaccount.com" \
-  --role="roles/logging.logWriter"
 ```
+
+> 📌 `cloud-build-android`はArtifact Registryに対して(手順2で付与した)`roles/artifactregistry.writer`を持っており、これは書き込み権限に読み取り(pull)権限も含む。そのため、後述のCI実行時にこのSAがビルド用イメージをpullする用途もこの権限でカバーされ、別途`artifactregistry.reader`を付与する必要はない。
 
 ### GitHub Actionsから使うサービスアカウント(新規作成)
 
@@ -338,7 +346,7 @@ gcloud iam service-accounts add-iam-policy-binding \
 | `secrets.GCP_SERVICE_ACCOUNT` | Secret | 手順4・6 |
 | `vars.GCP_PROJECT_ID` | Variable | 手順6 |
 | `vars.GCP_REGION` | Variable | 手順6 |
-| `vars.CLOUDBUILD_SERVICE_ACCOUNT` | Variable | 手順4・6(手順4で作成した`cloud-build-android`のフルパス) |
+| `vars.CLOUDBUILD_SERVICE_ACCOUNT` | Variable | 手順2・6(手順2で作成した`cloud-build-android`のフルパス) |
 | `vars.CLOUDBUILD_BUILDER_IMAGE` | Variable | 手順2・6(手順2でpushしたイメージ) |
 | `vars.CLOUDBUILD_CACHE_BUCKET` | Variable | 手順3・6(手順3で作成したキャッシュ用バケット) |
 | `vars.CLOUDBUILD_ARTIFACT_BUCKET` | Variable | 手順3・6(手順3で作成した成果物用バケット) |
@@ -420,6 +428,8 @@ Cloud Buildはビルド実行中のみリソースを確保するサーバーレ
 |------|-----------|
 | `gcloud builds submit cloudbuild/android` が `ERROR: (gcloud.builds.submit) could not find source [cloudbuild/android]` になる | クローンした本リポジトリの**ルートディレクトリ**以外(ホームディレクトリ等)でコマンドを実行している。`cd <クローンしたRepeatingRecoderのパス>`でリポジトリのルートに移動してから再実行する(前提条件参照) |
 | `npx expo prebuild`が`android.package`未設定でエラーになる | `mobile/app.json`の`expo.android.package`に逆ドメイン形式のパッケージ名を設定する(前提条件参照) |
+| 手順2の`gcloud builds submit`(`--service-account`を指定しない場合)が `ERROR: ... PERMISSION_DENIED: generic::permission_denied: Permission 'iam.serviceAccounts.get' denied on resource (or it may not exist).` になる | 作成直後のプロジェクトではCloud Buildのデフォルトサービスアカウントが存在しない(または権限未伝播)ことがある。手順2の通り`cloud-build-android`を先に作成し、`--service-account`で明示的に指定してビルドする |
+| 手順2の`gcloud builds submit`(`--service-account`指定時)が `ERROR: ... INVALID_ARGUMENT: invalid argument: if 'build.service_account' is specified, the build must either (a) specify 'build.logs_bucket', (b) use the REGIONAL_USER_OWNED_BUCKET ..., or (c) use either CLOUD_LOGGING_ONLY / NONE logging options` になる | カスタムサービスアカウントを指定する場合、Cloud Buildは`options.logging`の明示を要求する(`--suppress-logs`フラグではこの要件を満たせないことを確認済み)。`--tag`のショートハンドではなく、`options.logging: CLOUD_LOGGING_ONLY`を設定した`cloudbuild/android/cloudbuild-builder-image.yaml`(`--config`)を使う(手順2の最新のコマンド例を参照) |
 | GitHub Actionsのログが`Waiting for build to complete. Polling interval: 1 second(s).`のまま進まない(ように見える) | **これは仕様であり、ハングしているわけではない**(`options.logging: CLOUD_LOGGING_ONLY`環境で`gcloud builds log --stream`(非beta)を使うとログ内容が一切表示されないため)。本当に進行しているかどうかは、GCP Console、`gcloud builds describe <BUILD_ID> --region=asia-northeast1 --format="value(status)"`(`WORKING`なら進行中)で確認する |
 | `gcloud builds submit`が権限エラーで失敗する | `gha-android-builder`に`roles/cloudbuild.builds.editor`と、`cloud-build-android`への`roles/iam.serviceAccountUser`が付与されているか確認(手順4) |
 | `ERROR: (gcloud.builds.submit) The user is forbidden from accessing the bucket [...]` + `"serviceusage.services.use"`という文言のエラー | このエラー文言は汎用的な案内文で、実際の原因が別にあっても表示される。`--verbosity=debug`を付けて再実行すると、実際には`storage.buckets.get`の403であることが多い。`gha-android-builder`にソース転送用バケットへの`roles/storage.legacyBucketReader`(手順4)が付与されているか確認する |
