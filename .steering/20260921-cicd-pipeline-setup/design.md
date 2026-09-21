@@ -102,6 +102,7 @@ sequenceDiagram
 - `signingConfigs { debug { ... } }`ブロックにも同名の`debug`キーが存在するため、単純な文字列検索では誤爆する。中括弧の深さを数えて`buildTypes { ... }`ブロックの範囲を特定し、その中でのみ`debug`/`release`サブブロックを探す実装にすることで、意図しない箇所への誤挿入を防いでいる
 - 既に`applicationIdSuffix`が挿入済みの場合は何もしない(冪等性)
 - **検証**: `mobile/`に実際に依存関係をインストールし、`npx expo prebuild --platform android --clean`を実行して生成された`android/app/build.gradle`を確認し、`signingConfigs.debug`を書き換えず`buildTypes.debug`/`buildTypes.release`にのみ意図通り`applicationIdSuffix`が挿入されることを確認済み(検証後、生成物である`android/`ディレクトリは`.gitignore`対象のため削除済み)
+- **ESLint対応**: このファイルは`require()`/`module.exports`を使うCommonJS形式(他のExpo Config Pluginの慣例、姉妹プロジェクトの`plugins/withAndroidGradleTuning.js`も同様)だが、`mobile/eslint.config.js`は元々TypeScript/ESM前提の設定のみで、CommonJS用の例外(`sourceType: 'commonjs'`、`module`/`require`グローバル、`@typescript-eslint/no-require-imports`オフ)を持っていなかった。そのため本ファイル追加後、初めて`mobile/**`を含むコミットをpushした際に`mobile-ci.yml`のlintが失敗した(PR #4、コミット`179e967`)。姉妹プロジェクトの`eslint.config.mjs`にある同種の`plugins/**/*.js`向け例外を`mobile/eslint.config.js`に移植して解決した(コミット`6f2fc7f`)。この対応により`mobile/eslint.config.js`も本タスクの変更対象に追加された
 
 ### 7. `docs/operations/deploy-android.md`
 
@@ -183,6 +184,7 @@ RepeatingRecoder/
 │   └── cloudbuild-dev-client.yaml      # 新規: debugビルド定義
 ├── mobile/
 │   ├── app.json                        # 変更: plugins に withAndroidApplicationIdSuffix を追加
+│   ├── eslint.config.js                # 変更: plugins/**/*.js 向けCommonJS例外を追加
 │   └── plugins/
 │       └── withAndroidApplicationIdSuffix.js  # 新規: Config Plugin
 └── docs/operations/
@@ -200,6 +202,7 @@ RepeatingRecoder/
 6. `docs/operations/deploy-android.md` 作成(2ビルドの使い分け・applicationIdSuffixの説明を含む)
 7. `docs/operations/cd-notifications.md` 作成
 8. YAML構文検証・既存CIへの非干渉確認
+9. (PR作成後)`mobile-ci.yml`のlint失敗を受け、`mobile/eslint.config.js`に`plugins/**/*.js`向けCommonJS例外を追加。ローカルで`npm run lint` / `typecheck` / `test:coverage`を実行して確認後push
 
 ## セキュリティ考慮事項
 
