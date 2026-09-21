@@ -18,12 +18,17 @@
 
 | 技術 | バージョン | 用途 | 選定理由 |
 |------|-----------|------|----------|
-| React Native | 最新安定版(New Architecture=Fabric/TurboModulesがデフォルト有効なバージョンを想定) | アプリ本体のUIフレームワーク | PRDでiOS/Android両対応が必須。単一コードベースで両OSに配信でき、CLAUDE.mdでも採用方針が明記されている |
-| Expo (managed workflow) | 最新安定版のExpo SDK(実装着手時に固定) | ネイティブプロジェクト(iOS/Android)の生成・管理、ビルド基盤 | 姉妹プロジェクト(VoiceTranscript)と同じ開発方式を採用し知見を再利用するため。詳細は下記「開発方式: Expo管理下 (managed workflow) を採用」を参照 |
-| expo-dev-client | Expo SDKに合わせて固定 | カスタムネイティブモジュール(expo-audio等)を含む開発用ビルドの実行 | Expo Goでは音声録音等のカスタムネイティブモジュールを含むアプリを実行できないため、開発ビルド(dev client)を使用する |
-| **expo-audio** (候補1、暫定推奨) | Expo SDKに合わせて固定 | 音声の再生(速度変更・シーク含む)・録音 | 詳細は下記「音声再生・録音ライブラリの選定調査」を参照 |
-| react-native-svg | 設計フェーズで固定バージョンを決定 | 波形の描画 | ネイティブSVGレンダリングにより、間引き済み波形データを軽量に描画できる |
+| React Native | 0.86.3(New Architecture=Fabric/TurboModulesがデフォルト有効) | アプリ本体のUIフレームワーク | PRDでiOS/Android両対応が必須。単一コードベースで両OSに配信でき、CLAUDE.mdでも採用方針が明記されている。Expo SDK 57のbundledNativeModulesに準拠 |
+| Expo (managed workflow) | ^57.0.24(SDK 57) | ネイティブプロジェクト(iOS/Android)の生成・管理、ビルド基盤 | 姉妹プロジェクト(VoiceTranscript)と同じ開発方式を採用し知見を再利用するため。詳細は下記「開発方式: Expo管理下 (managed workflow) を採用」を参照 |
+| expo-dev-client | ~57.0.19 | カスタムネイティブモジュール(expo-audio等)を含む開発用ビルドの実行 | Expo Goでは音声録音等のカスタムネイティブモジュールを含むアプリを実行できないため、開発ビルド(dev client)を使用する |
+| **expo-audio** (採用) | ~57.0.5 | 音声の再生(速度変更・シーク含む)・録音 | 詳細は下記「音声再生・録音ライブラリの選定調査」を参照 |
+| expo-document-picker | ~57.0.2 | 練習用音声ファイルの選択(PRD「端末内の音声ファイルを選択して読み込める」) | Expo公式のファイル選択API |
+| expo-file-system | ~57.0.7 | 録音ファイルの削除(使い捨て仕様)、WAV波形デコード時のバイト列読み取り | `File` クラスの `bytes()`/`delete()` を利用 |
+| react-native-svg | 15.15.4 | 波形の描画 | ネイティブSVGレンダリングにより、間引き済み波形データを軽量に描画できる |
 | React Hooks (標準) + Context API | React Native同梱 | アプリ内状態管理(再生状態・録音状態) | MVPで管理する状態は限定的(再生系・録音系の2系統)であり、Redux等の外部状態管理ライブラリを導入するコストに見合わないため |
+| Vitest | ^2.0.0 | ユニット/統合テスト | プロジェクト標準(CLAUDE.md記載)。`react-native`/`react-native-svg` はテスト実行時のみ軽量モックにエイリアス差し替え、コンポーネントの描画検証には(React Native Testing Libraryではなく)`react-test-renderer` を使用する。CLIサンドボックス環境でのMetro/Jestツールチェーン非依存の技術的制約による判断。詳細は `.steering/20260921-product-requirement-mvp/design.md`「技術的判断」参照 |
+
+> バージョンは2026-09-21の実装時点でnpmレジストリから解決した値(Expo SDK 57のbundledNativeModulesに準拠)。今後のExpo SDKアップグレード時に本表も合わせて更新すること。
 
 ### 開発方式: Expo管理下 (managed workflow) を採用
 
@@ -62,8 +67,10 @@ React Native 0.76以降はNew Architectureがデフォルト有効(0.82以降は
 
 **波形生成方式の決定**: 機能設計書で設計した「ファイルデコード→間引き」方式(`WaveformService`)を正式採用する。`expo-audio`の`isMeteringEnabled`/`useAudioSampleListener`によるリアルタイム振幅取得は、実装後に`WaveformService`のパフォーマンスやUXが問題になった場合にのみ、代替・追加手段として検討する(実装をブロックする事前調査は行わない。まず動くものを作ることを優先する)。
 
+**実装済みの波形デコーダー(`ExpoAudioDecoder`)の制約**: `expo-file-system`でファイルバイト列を読み取り自前でパースする方式のため、非圧縮PCM形式であるWAVのみ対応する(`services/wavPcmParser.ts`)。MP3/M4A(圧縮コーデック)はサンプル単位のデコードに専用のネイティブデコーダーが必要であり、MVPのスコープ(CLIサンドボックス環境・実機検証なしでの実装)では未対応。ただし**再生自体(読み込み・再生・シーク・速度変更)はMP3/M4Aも含めexpo-audioが正しく処理する**ため、`PracticePlaybackController`/`RecordingController`は波形生成が失敗しても空の波形にフォールバックして処理を継続し、PRDのP0要件(MP3/WAV/M4Aの読み込み・再生)自体は満たす設計としている。MP3/M4Aの波形表示対応はP1で検討する。
+
 **残課題(実装着手時に確認)**:
-- New Architecture対応について公式ドキュメントに明記がないため、実装着手時に最新READMEで再確認する
+- New Architecture対応について公式ドキュメントに明記がないため、実装着手時に最新READMEで再確認する → 実装時点(2026-09-21、expo-audio ~57.0.5)では明記した非互換情報は見つからなかったが、実機/シミュレータでの動作確認は本セッション(CLIサンドボックス環境)では実施できていない。次回実機検証時に優先的に確認すること
 
 **バックアッププラン**: expo-audioで致命的な問題(録音品質、バックグラウンド動作等)が見つかった場合は、`react-native-nitro-sound`(候補2)へ切り替える。ただし波形/メータリングAPIがない可能性が高いため、その場合は別途、波形生成をファイルデコード方式(WaveformService)のみに一本化する設計変更が必要になる。
 

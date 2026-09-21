@@ -1,0 +1,5 @@
+# Expo管理下のため、ネイティブプロジェクトはコミットしない
+# (npx expo prebuild で自動生成。docs/design/architecture.md 参照)
+ios/
+android/
+.expo/
