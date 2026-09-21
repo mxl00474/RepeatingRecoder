@@ -1,9 +1,46 @@
-import { TouchableOpacity, Text, View, StyleSheet } from 'react-native';
+import { TouchableOpacity, View, StyleSheet } from 'react-native';
+import Svg, { Rect, Path, Line } from 'react-native-svg';
 import type { RecordingStatus } from '../types/RecordingState';
 
 export interface RecordButtonProps {
   status: RecordingStatus;
   onPress: () => void;
+}
+
+const ICON_COLOR = '#424242';
+
+/** シンプルな線画のマイクアイコン(OS標準の録音アプリ等でよく使われる形状)。 */
+function MicIcon() {
+  return (
+    <Svg width={28} height={28} viewBox="0 0 24 24">
+      <Rect x={9} y={2} width={6} height={12} rx={3} fill={ICON_COLOR} />
+      <Path
+        d="M6 11a6 6 0 0 0 12 0"
+        stroke={ICON_COLOR}
+        strokeWidth={2}
+        strokeLinecap="round"
+        fill="none"
+      />
+      <Line
+        x1={12}
+        y1={17}
+        x2={12}
+        y2={20}
+        stroke={ICON_COLOR}
+        strokeWidth={2}
+        strokeLinecap="round"
+      />
+      <Line
+        x1={8}
+        y1={21}
+        x2={16}
+        y2={21}
+        stroke={ICON_COLOR}
+        strokeWidth={2}
+        strokeLinecap="round"
+      />
+    </Svg>
+  );
 }
 
 /**
@@ -24,7 +61,7 @@ export function RecordButton({ status, onPress }: RecordButtonProps) {
       {isRecording ? (
         <View testID="record-stop-icon" style={styles.stopIcon} />
       ) : (
-        <Text style={styles.micIcon}>🎤</Text>
+        <MicIcon />
       )}
     </TouchableOpacity>
   );
@@ -38,9 +75,6 @@ const styles = StyleSheet.create({
     backgroundColor: '#e0e0e0',
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  micIcon: {
-    fontSize: 28,
   },
   stopIcon: {
     width: 22,
