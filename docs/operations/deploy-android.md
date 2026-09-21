@@ -72,6 +72,7 @@ buildTypes {
 - Google Cloudアカウント(課金アカウントを保有・作成できること)
 - ローカル環境に`gcloud` CLIがインストール済み、かつGCPへの認証(`gcloud auth login`)が完了していること
 - GitHubリポジトリの`Settings > Secrets and variables > Actions`を編集できる権限(Admin)を持っていること
+- **本書のコマンド例(`gcloud builds submit cloudbuild/android`等)は、クローンした本リポジトリの<u>ルートディレクトリ</u>で実行すること**。`cloudbuild/android`はカレントディレクトリからの相対パスのため、リポジトリのルート以外(ホームディレクトリ等)で実行すると`could not find source [cloudbuild/android]`のようなエラーになる。各手順のコマンドを実行する前に`cd <クローンしたRepeatingRecoderのパス>`で移動しておくこと
 - **`mobile/app.json` に Android のパッケージ名(`expo.android.package`、例: `com.example.repeatingrecorder` 形式の逆ドメイン表記)が設定済みであること**。`npx expo prebuild --platform android` はパッケージ名が未設定だと失敗するため、本書の手順に着手する前にアプリ側の設定として追加しておくこと
 
 ---
@@ -417,6 +418,7 @@ Cloud Buildはビルド実行中のみリソースを確保するサーバーレ
 
 | 事象 | 確認・対処 |
 |------|-----------|
+| `gcloud builds submit cloudbuild/android` が `ERROR: (gcloud.builds.submit) could not find source [cloudbuild/android]` になる | クローンした本リポジトリの**ルートディレクトリ**以外(ホームディレクトリ等)でコマンドを実行している。`cd <クローンしたRepeatingRecoderのパス>`でリポジトリのルートに移動してから再実行する(前提条件参照) |
 | `npx expo prebuild`が`android.package`未設定でエラーになる | `mobile/app.json`の`expo.android.package`に逆ドメイン形式のパッケージ名を設定する(前提条件参照) |
 | GitHub Actionsのログが`Waiting for build to complete. Polling interval: 1 second(s).`のまま進まない(ように見える) | **これは仕様であり、ハングしているわけではない**(`options.logging: CLOUD_LOGGING_ONLY`環境で`gcloud builds log --stream`(非beta)を使うとログ内容が一切表示されないため)。本当に進行しているかどうかは、GCP Console、`gcloud builds describe <BUILD_ID> --region=asia-northeast1 --format="value(status)"`(`WORKING`なら進行中)で確認する |
 | `gcloud builds submit`が権限エラーで失敗する | `gha-android-builder`に`roles/cloudbuild.builds.editor`と、`cloud-build-android`への`roles/iam.serviceAccountUser`が付与されているか確認(手順4) |
