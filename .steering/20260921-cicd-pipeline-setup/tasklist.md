@@ -91,6 +91,25 @@
 - [x] PRのタイトル・本文を最終構成に合わせて更新(curl + GH_TOKENでPATCH)
 - [x] `.steering/`にCI修正の経緯を追記(このタスクリスト自身の更新。ユーザーからの「Steeringファイルは更新されてますか?」という指摘を受けて追記)
 
+## フェーズ9: アプリ表示名によるビルド区別の追加
+
+- [x] ユーザーから「`.dev`/`.develop`のアプリで名前が違うか、アイコンで迷わないよう区別してほしい」とのフィードバックを受領
+- [x] `mobile/plugins/withAndroidApplicationIdSuffix.js`を拡張し、`applicationIdSuffix`に加えて`resValue "string", "app_name", ...`をbuildTypeごとに注入するよう変更
+  - [x] タグ(`[Feature]` / `[Develop]`)をアプリ名の先頭に配置(ランチャーの表示省略で末尾のタグが見えなくなる問題を回避するため)
+  - [x] Groovy文字列として安全な値になるようエスケープ処理を追加
+  - [x] 既存の`findBlock`(中括弧スコープ検出)ロジックを再利用し、`buildTypes.debug`/`buildTypes.release`の範囲内にのみ挿入されるようにする
+- [x] `mobile/`に依存関係を再インストールし、`npx expo prebuild --platform android --clean`を実行して実際に動作検証
+  - [x] 生成された`build.gradle`の`buildTypes.debug`/`buildTypes.release`に`applicationIdSuffix`と`resValue "string", "app_name", ...`の両方が意図通り挿入されることを確認
+  - [x] `AndroidManifest.xml`の`android:label="@string/app_name"`が参照するリソースであることを確認(`resValue`によるbuildType単位の上書きが有効な設計であることの裏付け)
+  - [x] `./gradlew help`によるGroovy構文検証を試みたが、サンドボックス環境の制約(Android SDK未導入・一部Gradleプラグインリポジトリへのネットワーク到達不可)により`settings.gradle.kts`のプラグイン解決で失敗。`app/build.gradle`自体の評価前だったため、この検証は達成できず(実ビルドでの確認はCloud Build環境に委ねる)
+  - [x] 検証用に一時設定した`android.package`を元に戻し、生成物(`android/`)・`node_modules`・`~/.gradle`を削除してリポジトリをクリーンな状態に戻す
+- [x] ローカルで`npm run lint` / `npm run typecheck` / `npm run test:coverage`を実行し、すべて成功することを確認してからpush(フェーズ8の教訓を踏まえ、pushの前に必ず実行する)
+- [x] `docs/operations/deploy-android.md`を更新
+  - [x] 「ビルドの使い分け」表にアプリ表示名の行を追加
+  - [x] 「applicationIdSuffixによる共存」節にアプリ表示名の説明・タグを先頭に置く理由を追加
+  - [x] 動作確認手順・セキュリティ考慮事項・トラブルシューティングにアプリ表示名関連の項目を追加
+- [x] `.steering/`(requirements.md・design.md・tasklist.md)を更新
+
 ---
 
 ## 実装後の振り返り
@@ -116,6 +135,9 @@
 **PR作成後に発生した問題**:
 - PR #4 作成後、`mobile/**`に変更を含む初めてのpush(develop=release/feature=debug構成への訂正コミット)で、初めて既存の`mobile-ci.yml`(Lint/Type Check/Test)が発火し、lintエラーで失敗した。原因は新規追加した`mobile/plugins/withAndroidApplicationIdSuffix.js`(CommonJS形式)に対し、`mobile/eslint.config.js`がCommonJS用の例外を持っていなかったこと。姉妹プロジェクトの`eslint.config.mjs`を確認し、同様の`plugins/**/*.js`向け例外を追加して修正・pushし、CI成功を確認した(コミット`6f2fc7f`)
 
+**PRレビュー中に追加された要求**:
+- applicationIdSuffixによる共存を実装した後、ユーザーから「アプリ名が同じだとどちらのアイコンか分からなくなる」という指摘を受けた。初版の設計ではapplicationId(内部識別子)の分離のみに着目しており、ホーム画面上でユーザーが実際に目にする表示名の分離が漏れていた。`resValue "string", "app_name", ...`によるbuildType別アプリ名の付与を追加で実装した(フェーズ9)
+
 ### 学んだこと
 
 **技術的な学び**:
@@ -123,11 +145,14 @@
 - Config Pluginで`build.gradle`のテキストを書き換える際、`signingConfigs { debug {...} }`のように同名のサブブロックが複数箇所に存在しうるため、単純な文字列検索/置換ではなく、対象ブロック(`buildTypes`)の範囲を中括弧の深さで特定してからその内部のみを操作する必要がある。これは実際に生成された`build.gradle`を確認して初めて気づけた
 - 「コードを読まずに姉妹プロジェクトの意図を要約して適用する」よりも、「実際に依存関係をインストールして手を動かし、生成物を目で確認する」方が、このような自然文の要求の解釈ミスを実装段階で検出できる(今回はビルド実行はできないが、`expo prebuild`だけは実際に動かして検証できた)
 - Config Plugin(CommonJS形式の`.js`ファイル)をTypeScript/ESMプロジェクトに追加する際は、ESLintのモジュール形式(`sourceType`)例外を同時に用意しないとlintが壊れる。今回は既存の`mobile-ci.yml`のpathsフィルタ(`mobile/**`)によりPR作成直後ではなく`mobile/**`を含むpush時に初めて検出された。姉妹プロジェクトに同種のファイル(`plugins/withAndroidGradleTuning.js`)と対応するESLint例外が既にあったため、それを移植する形で解決できた
+- Android Gradle Pluginの`resValue`は、buildType/productFlavor単位でリソース値(文字列等)を上書きできる標準機能で、`AndroidManifest.xml`の`android:label="@string/app_name"`のようなmainソースセットの静的リソースより優先される。`applicationIdSuffix`と同様、追加のリソースディレクトリ作成やSecret Manager等のインフラなしに、ビルド設定(`build.gradle`)だけでbuildTypeごとのアプリ表示名を実現できた
+- アイコンの区別に使うタグ文字列は、末尾ではなく先頭に付けるべきという判断は、Androidランチャーが表示名を一定文字数で省略する挙動を踏まえたもの。共通の接頭辞(ベースアプリ名)が長いと、末尾のタグが省略されて全く同じ表示に見えてしまうリスクがあるため、区別したい部分は常に先頭に置くのが安全
 
 **プロセス上の改善点**:
 - 「AをBの場合のみ使う」「develop/feature/mainでそれぞれ何をする」のような複数の条件・分岐を含む要求は、実装前に表形式で復唱し、ユーザーに一度確認を取ってから着手すべきだった。今回は2度とも「妥当に見える解釈で先に実装してしまい、後から違いを指摘される」という順序になり、手戻りが発生した
 - 一方で、今回のように手戻りが発生した場合でも、削除→作り直しを明確に行い、`.steering/`の改訂履歴・振り返りに経緯を残すことで、後から見返した時に「なぜ今の構成になっているか」が追跡可能な状態を保てた
 - 新規にCommonJS形式のファイル(Config Plugin等)をTypeScript/ESMベースのプロジェクトに追加する際は、追加と同時にESLint設定の例外要否を確認すべきだった。姉妹プロジェクトに同種のファイルがあり、その`eslint.config.mjs`も参照可能だったため、事前に気づけた可能性がある
+- 「複数ビルドを同一端末に共存させる」という要求を実装する際、内部識別子(applicationId)の分離だけで満足せず、エンドユーザーが実際に触れるUI(ホーム画面のアプリ名・アイコン)まで一貫して区別できているかを最初から検討すべきだった。今回はユーザーからの指摘で気づいたが、「共存インストールできる」という要求の目的(どちらが今どれか迷わないこと)まで遡って考えれば、表示名の分離が必要なことは設計時点で導出できたはず
 
 ### 次回への改善提案
 - ブランチ運用のような分岐の多い要求は、実装前に「ブランチ × ビルド方式 × トリガー × 成果物」の対応表を作ってユーザーに提示し、一度合意を得てから実装に着手する

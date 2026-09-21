@@ -3,6 +3,7 @@
 > ⚠️ **改訂履歴**:
 > 1. 初版ではトリガー条件を「`main`ブランチへのマージ時のみ」としていたが、ユーザーからのフィードバックにより「`feature/*`(手動)・`develop`(自動)」に訂正した。`main`(本番リリース)のビルド方式はEAS Buildを想定しているが、混乱を避けるため本タスクのスコープからは除外し、別途整備することとした。
 > 2. 2回目の訂正: `feature/*`・`develop`ともに署名不要のdebugビルドとしていたが、「`develop`のAPKは日常的に単体で動かして稼働確認したい(Metro接続なしで起動したい)」という要求により、`develop`はJSバンドルを埋め込む`release`ビルドタイプ(debug鍵で署名、Secret Manager不要)、`feature/*`は引き続きMetro接続前提の`debug`ビルドタイプ(「OTAインストールの箱」)、と2種類に分けて構成し直した。あわせて、developとfeatureのAPKを同一端末に共存インストールできるよう、`applicationIdSuffix`(`.develop` / `.dev`)による区別を追加した。
+> 3. 3回目の追加: applicationIdSuffixだけではホーム画面のアイコン下の表示名が同じ(ベースアプリ名のまま)になり、「どちらのアイコンを起動すればよいか分からなくならないよう、アプリ名でも区別できるようにしてほしい」というフィードバックを受け、buildTypeごとに異なるアプリ表示名(`[Feature] <app名>` / `[Develop] <app名>`)を付与する機能を追加した。
 
 ## 概要
 
@@ -42,10 +43,11 @@ RepeatingRecoder に CI/CD の仕組みを整備する。特に、姉妹プロ�
 - `cloudbuild/android/cloudbuild-dev-client.yaml`(debugビルド: `assembleDebug`、同じくdebug鍵)
 - `cloudbuild/android/Dockerfile`(JDK17 + Android SDK + Node.js を含むビルド用コンテナイメージ、両ビルドで共用)
 
-### 4. applicationIdSuffixによるアプリの分離
+### 4. applicationIdSuffix・アプリ表示名によるアプリの分離
 
 - `mobile/plugins/withAndroidApplicationIdSuffix.js`(Expo Config Plugin)を追加し、`buildTypes.debug`に`.dev`、`buildTypes.release`に`.develop`のapplicationIdSuffixを自動付与する
 - これにより`develop`用・`feature/*`用のAPKを同一端末に別アプリとして共存インストールできる(APKの入れ替えが不要になる)
+- あわせて、buildTypeごとに異なるアプリ表示名(`debug`→`[Feature] <app名>`、`release`→`[Develop] <app名>`)を`resValue "string", "app_name"`で付与し、ホーム画面のアイコンだけでは区別が付かない問題を解消する(タグは先頭に付与し、ランチャーによる表示名の省略でも区別できるようにする)
 - 実際に `npx expo prebuild --platform android --clean` を実行し、生成された `android/app/build.gradle` に意図通り反映されることを確認済み
 
 ### 5. CD Slack 通知の仕組み
@@ -69,8 +71,9 @@ RepeatingRecoder に CI/CD の仕組みを整備する。特に、姉妹プロ�
 - [ ] 任意のブランチ(`feature/*` 含む)を指定して手動実行できる
 - [ ] ビルドタイプは `assembleDebug` で、インストール後 `npm run dev:client` でMetro接続して初めて起動する
 
-### applicationIdSuffix
+### applicationIdSuffix・アプリ表示名
 - [ ] `develop`用ビルドと`feature/*`用ビルドのapplicationIdが異なり、同一端末に共存インストールできる
+- [ ] `develop`用ビルドと`feature/*`用ビルドのホーム画面表示名(アプリ名)が異なり、ランチャーの表示省略があっても区別できる
 - [ ] 実際に`expo prebuild`を実行し、生成された`build.gradle`で動作を確認している
 
 ### ドキュメント

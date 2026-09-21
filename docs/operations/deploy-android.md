@@ -25,8 +25,9 @@
 | 用途 | developの日常的な稼働確認(APKを入れてそのまま使う) | 「OTAインストールの箱」。一度入れておけば、ネイティブ依存を変更しない限り以降はMetro経由でJS変更を都度確認でき、再ビルド不要 |
 | 署名 | Android Gradle Pluginが自動生成する`debug.keystore`を流用(下記「署名について」参照) | 同上(debugビルドタイプの標準動作) |
 | applicationId | ベースの`android.package`に **`.develop`** サフィックスが付く | ベースの`android.package`に **`.dev`** サフィックスが付く |
+| アプリ表示名(ホーム画面) | **`[Develop] Repeating Recorder`** | **`[Feature] Repeating Recorder`** |
 
-`develop`用と`feature/*`用は**別アプリとして同一端末に共存インストール**できる(下記「applicationIdSuffixによる共存」参照)。毎回APKを入れ替える必要がない。
+`develop`用と`feature/*`用は**別アプリとして同一端末に共存インストール**でき、ホーム画面のアイコン下の表示名でも見分けが付く(下記「applicationIdSuffixによる共存」参照)。毎回APKを入れ替える必要がなく、どちらのアイコンを起動すればよいか迷わない。
 
 ### 署名について
 
@@ -49,18 +50,20 @@ buildTypes {
 
 `mobile/plugins/withAndroidApplicationIdSuffix.js`(Expo Config Plugin)が、`npx expo prebuild`のたびに`android/app/build.gradle`の`buildTypes`ブロックへ以下を自動的に注入する:
 
-| buildType | 付与されるsuffix |
-|---|---|
-| `debug` | `.dev` |
-| `release` | `.develop` |
+| buildType | 付与されるapplicationIdSuffix | アプリ表示名(`resValue "app_name"`で上書き) |
+|---|---|---|
+| `debug` | `.dev` | `[Feature] <app.jsonのname>` |
+| `release` | `.develop` | `[Develop] <app.jsonのname>` |
 
-例えば`android.package`が`com.example.repeatingrecorder`の場合、実際のapplicationIdは以下のようになる:
+例えば`android.package`が`com.example.repeatingrecorder`、`app.json`の`name`が`Repeating Recorder`の場合、実際のapplicationId・表示名は以下のようになる:
 
-- `feature/*`ビルド(debug): `com.example.repeatingrecorder.dev`
-- `develop`ビルド(release): `com.example.repeatingrecorder.develop`
-- 将来の本番ビルド(main、未確定): サフィックス無しの`com.example.repeatingrecorder`を想定
+- `feature/*`ビルド(debug): applicationId `com.example.repeatingrecorder.dev` / 表示名 `[Feature] Repeating Recorder`
+- `develop`ビルド(release): applicationId `com.example.repeatingrecorder.develop` / 表示名 `[Develop] Repeating Recorder`
+- 将来の本番ビルド(main、未確定): サフィックス無しの`com.example.repeatingrecorder` / 表示名も`Repeating Recorder`のみを想定
 
-この設定は既にリポジトリに実装済みで、追加の手動作業は不要(`mobile/app.json`の`plugins`に登録済み)。
+**アプリ表示名を先頭にタグ付けしている理由**: Androidのホームランチャーはアイコン下の表示名を一定文字数(端末・ランチャーにより異なるが10〜14文字程度が目安)で省略表示することが多い。タグをアプリ名の末尾に付けると(例:`Repeating Recorder Develop`)、共通の接頭辞(`Repeating Recorder`)だけが見えて肝心の区別部分が省略されてしまう。先頭に`[Feature]` / `[Develop]`を置くことで、表示が短く切られてもどちらのアプリか一目で判別できるようにしている。
+
+この設定は既にリポジトリに実装済みで、追加の手動作業は不要(`mobile/app.json`の`plugins`に登録済み)。実際に`npx expo prebuild --clean`を実行し、`android/app/build.gradle`の`buildTypes.debug`/`buildTypes.release`双方に`applicationIdSuffix`と`resValue "string", "app_name", ...`が意図通り挿入されることを確認済み(`android:label="@string/app_name"`が`AndroidManifest.xml`から参照しているリソースを、buildType単位で上書きする標準的なAndroid Gradle Pluginの仕組みを利用している)。
 
 ---
 
@@ -373,6 +376,7 @@ gcloud iam service-accounts add-iam-policy-binding \
 8. `Actions`タブから`Android Dev Client Build (Cloud Build)`ワークフローを`workflow_dispatch`で手動実行し、`Use workflow from`で任意の`feature/*`ブランチを選択して実行する
 9. ダウンロードしたAPKをインストールし、`npm run dev:client`でMetroに接続して初めて起動することを確認する(Metro未接続では赤い画面になるのが正常な挙動)
 10. develop用・feature用の両APKを同一端末に同時にインストールできる(applicationIdSuffixにより別アプリとして扱われる)ことを確認する
+11. ホーム画面で両アプリのアイコン下の表示名が`[Develop] Repeating Recorder` / `[Feature] Repeating Recorder`のようにそれぞれ異なり、どちらを起動すればよいか一目で判別できることを確認する
 
 ---
 
@@ -404,7 +408,7 @@ Cloud Buildはビルド実行中のみリソースを確保するサーバーレ
 - **鍵ファイルレス認証**: Workload Identity Federationを使用し、長期有効なJSON鍵ファイルをGitHub Secretsに保存しない
 - **サービスアカウント権限の最小化**: `cloud-build-android`(ビルド実行用)と`gha-android-builder`(GitHub Actionsからの呼び出し用)を分離し、それぞれ必要最小限のロールのみ付与する
 - **debug鍵での署名は内部テスト専用**: `develop`用のreleaseビルドも含め、いずれもdebug鍵で署名されるためPlay Storeには提出できない。ストア提出用の実署名鍵の管理は`main`のビルド方式確定時に別途設計する(誤って内部テスト用ビルドをストアに提出してしまうリスクは、署名の非互換によって構造的に防がれる)
-- **applicationIdSuffixによるアプリの分離**: `develop`用(`.develop`)・`feature/*`用(`.dev`)は別のapplicationIdを持つため、誤って互いを上書きインストールすることがない
+- **applicationIdSuffixによるアプリの分離**: `develop`用(`.develop`)・`feature/*`用(`.dev`)は別のapplicationIdを持つため、誤って互いを上書きインストールすることがない。あわせてアプリ表示名も`[Develop]` / `[Feature]`で区別されるため、利用者がホーム画面で誤ったアプリを起動するリスクも低減する
 - **Slack Webhook URL の秘匿**: GitHub Secrets(`SLACK_WEBHOOK_URL`)にのみ保存し、コードやドキュメントにハードコードしない
 
 ---
@@ -423,6 +427,7 @@ Cloud Buildはビルド実行中のみリソースを確保するサーバーレ
 | developビルド(release)のAPKをインストールしても起動しない・クラッシュする | `main`向けのdebug鍵署名は問題の原因になりにくいが、`mobile/android/app/build.gradle`が想定通り生成されているか(`buildTypes.release`に`applicationIdSuffix ".develop"`が入っているか)を`cloudbuild.yaml`の`prebuild`ステップ後のログで確認する。想定外のエラーの場合はCloud Build/Android側のスタックトレースを確認する |
 | feature用ビルド(debug)のAPKを起動すると赤い画面(`Unable to load script`等)になる | debugビルドはMetro経由でJSを読み込む構成のため、`npm run dev:client`でMetroを起動して端末と接続していない状態では正常な画面が表示されない。これは既知の挙動であり不具合ではない |
 | develop用・feature用のAPKを両方インストールしようとすると片方が上書き/失敗する | `mobile/plugins/withAndroidApplicationIdSuffix.js`が有効か(`mobile/app.json`の`plugins`に登録されているか)を確認する。`npx expo prebuild --clean`を実行し、`android/app/build.gradle`の`buildTypes`に`applicationIdSuffix`が入っているか確認する |
+| ホーム画面の2つのアプリのアイコン下の表示名が同じ(`Repeating Recorder`のまま)になっている | 同上の確認に加え、`android/app/build.gradle`の`buildTypes.debug`/`buildTypes.release`それぞれに`resValue "string", "app_name", ...`が入っているか確認する。古いビルドのAPKが端末にキャッシュされている場合は一度アンインストールしてから最新のAPKを入れ直す |
 | 明示的なエラーメッセージが出ないまま`Cloud Build finished with status INTERNAL_ERROR`になる | `gcloud logging read 'resource.type="build" AND resource.labels.build_id="<BUILD_ID>"' --project=<PROJECT_ID> --format=json`でCloud Logging側を確認する。React NativeのNew Architecture(Fabric)は複数モジュールのCMakeネイティブビルドが同時実行されるタイミングでハングする事象が姉妹プロジェクトで報告されている。再発する場合は`org.gradle.parallel=false`をConfig Plugin経由で設定することを検討する |
 
 ---

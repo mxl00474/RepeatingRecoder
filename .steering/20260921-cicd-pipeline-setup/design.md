@@ -96,12 +96,15 @@ sequenceDiagram
 
 **責務**:
 - `npx expo prebuild`で生成される`android/app/build.gradle`の`buildTypes`ブロックに、buildTypeごとに異なる`applicationIdSuffix`(`debug`→`.dev`、`release`→`.develop`)を注入する
+- あわせて、buildTypeごとに異なるアプリ表示名(`resValue "string", "app_name", ...`)を注入し、ホーム画面のアイコンだけでは見分けが付かない問題を解消する(`debug`→`[Feature] <app名>`、`release`→`[Develop] <app名>`)。ユーザーからの「.dev/.developのアプリでアプリ名が違うか、区別できるようにしてほしい」というフィードバックを受けて追加
 
 **実装の要点**:
 - `@expo/config-plugins`の`withAppBuildGradle`を使い、生成後の`build.gradle`のテキストを書き換える
 - `signingConfigs { debug { ... } }`ブロックにも同名の`debug`キーが存在するため、単純な文字列検索では誤爆する。中括弧の深さを数えて`buildTypes { ... }`ブロックの範囲を特定し、その中でのみ`debug`/`release`サブブロックを探す実装にすることで、意図しない箇所への誤挿入を防いでいる
-- 既に`applicationIdSuffix`が挿入済みの場合は何もしない(冪等性)
-- **検証**: `mobile/`に実際に依存関係をインストールし、`npx expo prebuild --platform android --clean`を実行して生成された`android/app/build.gradle`を確認し、`signingConfigs.debug`を書き換えず`buildTypes.debug`/`buildTypes.release`にのみ意図通り`applicationIdSuffix`が挿入されることを確認済み(検証後、生成物である`android/`ディレクトリは`.gitignore`対象のため削除済み)
+- 既に`applicationIdSuffix`/`resValue "string", "app_name"`が挿入済みの場合は何もしない(冪等性)
+- アプリ表示名のタグ(`[Feature]` / `[Develop]`)は**先頭**に付与する。Androidのホームランチャーは表示名を一定文字数で省略することが多く、末尾にタグを付けると共通の接頭辞(アプリ名)しか見えず区別できなくなるため
+- `android:label="@string/app_name"`(`AndroidManifest.xml`)が参照する`app_name`リソースを、buildType単位の`resValue`で上書きする。これはAndroid Gradle Pluginの標準機能で、variant固有の生成リソースがmainソースセットの同名リソースより優先されるという公式の仕組みを利用している(Secret Manager同様、追加のインフラは不要)
+- **検証**: `mobile/`に実際に依存関係をインストールし、`npx expo prebuild --platform android --clean`を実行して生成された`android/app/build.gradle`を確認し、`signingConfigs.debug`を書き換えず`buildTypes.debug`/`buildTypes.release`にのみ意図通り`applicationIdSuffix`と`resValue "string", "app_name", ...`が挿入されることを確認済み(検証後、生成物である`android/`ディレクトリは`.gitignore`対象のため削除済み)。`./gradlew help`による構文検証も試みたが、サンドボックス環境の制約(Android SDK未導入・一部Gradleプラグインリポジトリへのネットワークアクセス不可)により`app/build.gradle`の評価前段階(`settings.gradle.kts`のプラグイン解決)で失敗したため、実際のビルド実行による検証はCloud Build環境で行う
 - **ESLint対応**: このファイルは`require()`/`module.exports`を使うCommonJS形式(他のExpo Config Pluginの慣例、姉妹プロジェクトの`plugins/withAndroidGradleTuning.js`も同様)だが、`mobile/eslint.config.js`は元々TypeScript/ESM前提の設定のみで、CommonJS用の例外(`sourceType: 'commonjs'`、`module`/`require`グローバル、`@typescript-eslint/no-require-imports`オフ)を持っていなかった。そのため本ファイル追加後、初めて`mobile/**`を含むコミットをpushした際に`mobile-ci.yml`のlintが失敗した(PR #4、コミット`179e967`)。姉妹プロジェクトの`eslint.config.mjs`にある同種の`plugins/**/*.js`向け例外を`mobile/eslint.config.js`に移植して解決した(コミット`6f2fc7f`)。この対応により`mobile/eslint.config.js`も本タスクの変更対象に追加された
 
 ### 7. `docs/operations/deploy-android.md`
