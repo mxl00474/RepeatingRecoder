@@ -2,6 +2,8 @@
 
 Repeating Recorder(リピーティング練習用 音声比較レコーダー)開発用レポジトリ。詳細は `docs/design/product-requirements.md` を参照。
 
+ローカルでの環境構築・ビルド・デバッグ手順は `docs/operations/setup.md` を参照。
+
 ## モバイルアプリ (`mobile/`)
 
 React Native (Expo管理下) + TypeScriptで実装。詳細は `docs/design/architecture.md` / `docs/design/repository-structure.md` を参照。
