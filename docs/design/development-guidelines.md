@@ -285,6 +285,41 @@ await recordingController.startRecording();
 await practicePlaybackController.pause();
 ```
 
+### Reactコンポーネント設計
+
+**Props型は明示的なインターフェースで定義する**:
+
+```typescript
+// ✅ 良い例
+interface WaveformViewProps {
+  waveform: WaveformData;
+  positionMs: number;
+  durationMs: number;
+  color: string;
+}
+
+function WaveformView({ waveform, positionMs, durationMs, color }: WaveformViewProps) {}
+
+// ❌ 悪い例: インラインで肥大化・any混入
+function WaveformView(props: any) {}
+```
+
+**コンポーネントは表示・入力の受け渡しに専念し、ロジックを持たない**(`repository-structure.md` の依存ルール参照):
+
+```typescript
+// ✅ 良い例: controllers/servicesに依存せず、propsとコールバックのみで動作
+function RecordButton({ isRecording, onPress }: { isRecording: boolean; onPress: () => void }) {}
+
+// ❌ 悪い例: コンポーネントが直接コントローラーを呼び出す
+function RecordButton() {
+  const controller = new RecordingController(); // コンポーネントがロジック層に直接依存している
+}
+```
+
+**スタイル**: `StyleSheet.create()` でコンポーネントファイル内にコロケーションし、共有スタイルのみ `components/` 内の共通ファイルに切り出す。
+
+**フック**: `eslint-plugin-react-hooks` の `rules-of-hooks` / `exhaustive-deps` を有効にし、`useEffect` の依存配列漏れを静的解析で検出する。
+
 ---
 
 ## コーディング規約 — Python
@@ -495,6 +530,8 @@ JWT_SECRET_KEY = "super-secret-key"  # ハードコード禁止
 
 ## Git 運用ルール
 
+> **PR作成時の注意**: 本リポジトリでは `gh pr create` が使えないため、`curl` + `GH_TOKEN` でPRを作成する。ベースブランチは常に `develop`。詳細は `CLAUDE.md` の「PR作成ルール」を参照。
+
 ### ブランチ戦略 (Git Flow)
 
 ```mermaid
@@ -683,6 +720,8 @@ beforeEach(() => {
 
 **クラスベース + Given-When-Then パターン**:
 
+> `pyproject.toml` (または `pytest.ini`) で `asyncio_mode = "auto"` を設定し、非同期テストに `@pytest.mark.asyncio` を個別に付与しなくても済むようにする(下記コード例はこの前提)。
+
 ```python
 import pytest
 from unittest.mock import AsyncMock
@@ -826,9 +865,9 @@ stopRecording() の完了(Promise解決)を待ってから play() を呼ぶ形�
 | Vitest | ^2.0 | TypeScript テスト・カバレッジ |
 | Husky | ^9.0 | Git フック |
 | lint-staged | ^15.2 | ステージングファイルのみに Lint 適用 |
-| ruff (将来のバックエンド) | ^0.7 | Python Lint + フォーマット |
-| mypy (将来のバックエンド) | ^1.11 | Python 静的型チェック |
-| pytest + pytest-asyncio (将来のバックエンド) | ^8.0 + ^0.24 | Python テスト |
+| ruff (将来のバックエンド) | TBD(実装着手時に決定) | Python Lint + フォーマット |
+| mypy (将来のバックエンド) | TBD(実装着手時に決定) | Python 静的型チェック |
+| pytest + pytest-asyncio (将来のバックエンド) | TBD(実装着手時に決定) | Python テスト |
 
 ### Pre-commit フック (Husky)
 
@@ -853,13 +892,19 @@ npm run typecheck     # TypeScript: tsc --noEmit
 
 ### CI/CD (GitHub Actions)
 
+`mobile/` と `backend/` はそれぞれ独立したワークフローファイルに分け、`paths` フィルタで**該当ディレクトリに変更があるPRのみ**実行する。これにより、ドキュメントのみの変更や、まだ実装が存在しないディレクトリに対してCIが不必要に(あるいは実装前提のコマンドが失敗して)赤くなることを防ぐ。
+
 ```yaml
-# .github/workflows/ci.yml
-name: CI
-on: [push, pull_request]
+# .github/workflows/mobile-ci.yml
+name: Mobile CI
+on:
+  pull_request:
+    branches: [develop, main]
+    paths:
+      - 'mobile/**'
 
 jobs:
-  mobile:
+  mobile-ci:
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -869,28 +914,42 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck
       - run: npm run test:coverage
-
-  # backend ジョブは backend/ の実装開始後に追加する
-  # backend:
-  #   runs-on: ubuntu-latest
-  #   defaults:
-  #     run:
-  #       working-directory: backend
-  #   steps:
-  #     - uses: actions/checkout@v4
-  #     - uses: actions/setup-python@v5
-  #       with:
-  #         python-version: '3.12'
-  #     - run: pip install -r requirements.txt
-  #     - run: ruff check src/
-  #     - run: ruff format --check src/
-  #     - run: mypy src/
-  #     - run: pytest --cov=src --cov-fail-under=80
 ```
+
+```yaml
+# .github/workflows/backend-ci.yml
+name: Backend CI
+on:
+  pull_request:
+    branches: [develop, main]
+    paths:
+      - 'backend/**'
+
+jobs:
+  backend-ci:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt -r requirements-dev.txt
+      - run: ruff check src main.py
+      - run: ruff format --check src main.py
+      - run: mypy src main.py
+      - run: pytest --cov=src --cov-fail-under=80
+```
+
+> **重要**: `paths` フィルタにより、実装が存在しない段階(現状)ではどちらのワークフローもPRごとに実行されない。`mobile/` または `backend/` にコードを追加し始めた時点で、対応するCIが自動的に有効になる。
 
 ---
 
@@ -1006,7 +1065,7 @@ pytest --cov=src --cov-fail-under=80  # テスト + カバレッジ (80% 以上�
 
 - [ ] 命名が明確で一貫している (camelCase / PascalCase)
 - [ ] 関数が単一の責務を持っている
-- [ ] 型注釈が適切に記載されている (`any` を使っていない)
+- [ ] 型注釈が適切に記載されている (不要な `any` を使っていない。ESLintの `no-explicit-any` は警告レベルのため、使う場合は理由をコメントで明記する)
 - [ ] エラーハンドリングが実装されている
 - [ ] 機密情報がハードコードされていない
 - [ ] `npm run typecheck` がパスする
@@ -1019,7 +1078,7 @@ pytest --cov=src --cov-fail-under=80  # テスト + カバレッジ (80% 以上�
 - [ ] `mypy src/` がパスする
 - [ ] `ruff check src/` がパスする
 - [ ] `pytest --cov=src --cov-fail-under=80` がパスする
-- [ ] 非同期テストに `@pytest.mark.asyncio` が付与されている
+- [ ] `pyproject.toml`/`pytest.ini` で `asyncio_mode = "auto"` が設定されている(個別テストへの `@pytest.mark.asyncio` 付与は不要)
 
 ### 共通
 

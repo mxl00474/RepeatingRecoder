@@ -85,7 +85,7 @@ interface WaveformData {
 }
 ```
 
-### エンティティ: PlaybackState(再生状態、練習用・録音用で共通の型を使い回す)
+### エンティティ: PlaybackState(練習音声の再生状態、`PracticePlaybackController` 専用)
 
 ```typescript
 type PlaybackStatus = 'idle' | 'playing' | 'paused' | 'stopped';
@@ -94,9 +94,25 @@ interface PlaybackState {
   status: PlaybackStatus;
   positionMs: number;     // 現在の再生位置
   durationMs: number;     // 対象音声の総時間
-  playbackRate: 0.5 | 0.75 | 1.0 | 1.25; // 練習音声のみ使用。録音側は常に1.0
+  playbackRate: 0.5 | 0.75 | 1.0 | 1.25;
 }
 ```
+
+### エンティティ: RecordingState(録音・録音再生の状態、`RecordingController` 専用)
+
+録音中は再生とは異なる状態(`recording`)を持つため、`PlaybackState` とは別の型として定義する。
+
+```typescript
+type RecordingStatus = 'idle' | 'recording' | 'playing' | 'paused';
+
+interface RecordingState {
+  status: RecordingStatus;
+  positionMs: number;     // 録音済み音声の再生位置(録音中は常に0)
+  durationMs: number;     // 録音時間(録音中は経過時間としてリアルタイム更新、録音後は確定値)
+}
+```
+
+「画面遷移図」節の状態名との対応: `Recording` = `status: 'recording'`、`RecordingPlayback` = `status: 'playing'`。
 
 ### ER図
 
@@ -165,8 +181,8 @@ class RecordingController {
   play(): Promise<void>;
   pause(): Promise<void>;
   discardCurrent(): Promise<void>; // 次回録音開始時に内部的に呼ばれる
-  getState(): PlaybackState;
-  onStateChange(listener: (state: PlaybackState) => void): () => void;
+  getState(): RecordingState;
+  onStateChange(listener: (state: RecordingState) => void): () => void;
 }
 ```
 
@@ -226,7 +242,7 @@ sequenceDiagram
 3. 波形と再生コントロールがUIに表示される
 4. 再生中は位置イベントを購読し、波形上の縦棒を更新し続ける
 
-### ユースケース2: 録音してすぐ比較する(コア体験)
+### ユースケース2: 録音してすぐ比較する(比較再生、コア体験。`glossary.md` 参照)
 
 ```mermaid
 sequenceDiagram
@@ -281,6 +297,8 @@ stateDiagram-v2
 
 ## アルゴリズム設計: 波形データの間引き(ダウンサンプリング)
 
+> **前提条件**: 本アルゴリズムは、音声ファイルをデコードして振幅データを取得する「ファイルデコード方式」を採用した場合の設計である。`docs/design/architecture.md`「音声再生・録音ライブラリの選定調査」の残課題に記載の通り、expo-audioの `useAudioSampleListener` によるリアルタイム振幅取得方式を採用する場合は、本アルゴリズム(特にステップ1・2)を見直す必要がある。実装着手時に両方式を実機で比較し、採用方式を確定する。
+
 **目的**: 数分〜数十分の音声ファイルでも、画面上に軽量かつ滑らかに波形を表示できるようにする
 
 **計算ロジック**:
@@ -301,8 +319,14 @@ function downsample(rawAmplitudes: number[], targetSampleCount: number): number[
   for (let i = 0; i < targetSampleCount; i++) {
     const start = i * bucketSize;
     const end = Math.min(start + bucketSize, rawAmplitudes.length);
-    const bucket = rawAmplitudes.slice(start, end);
-    const peak = bucket.length > 0 ? Math.max(...bucket) : 0;
+
+    // ループで最大値を求める(長尺音声だとbucketの要素数が
+    // 数万を超えうるため、Math.max(...bucket)のスプレッド構文は
+    // 引数上限に抵触する可能性があり使用しない)
+    let peak = 0;
+    for (let j = start; j < end; j++) {
+      if (rawAmplitudes[j] > peak) peak = rawAmplitudes[j];
+    }
     peaks.push(peak);
   }
 
@@ -323,6 +347,11 @@ function normalize(peaks: number[]): number[] {
 **パフォーマンス要件との対応**: PRDの「波形描画: 5分程度の音声ファイルでも表示までに2秒以内」を満たすため、間引き処理は音声読み込み時に一度だけ実行し、結果を `WaveformData` としてメモリに保持する(再生中の再計算は行わない)。
 
 ## UI設計
+
+### 画面の向き・UI言語(PRD「設計フェーズで最終決定」事項への回答)
+
+- **画面の向き**: MVPは**ポートレート(縦向き)固定**とする。上下2ペインのレイアウト(練習音声/録音)は縦向きを前提に設計されており、横向き対応は追加のレイアウト設計・実装コストがかかる一方、リピーティング練習という利用シーン(手に持って見る)ではポートレート固定で十分と判断した。将来的にニーズが確認できれば横向き対応を検討する。
+- **UI言語**: MVPは**日本語固定**とする。PRDのターゲットユーザー(日本語話者の英語学習者)を踏まえ、多言語対応(PRDのスコープ外事項)はMVPでは行わない。
 
 ### 画面レイアウト
 
@@ -351,10 +380,12 @@ function normalize(peaks: number[]): number[] {
 
 ## ファイル構造(音声データ)
 
+**練習用音声**: アプリはファイルを物理コピーしない。ユーザーが選択した音声ファイルのURI(`PracticeTrack.fileUri`)を保持し、そのまま参照するのみ。したがって、以下のディレクトリ構造には登場しない。
+
+**録音**(アプリの一時ディレクトリ配下に実体を持つ):
+
 ```
 <アプリの一時ディレクトリ>/
-├── practice/
-│   └── <practiceTrackId>.<ext>   # ユーザーが選択した練習用音声(参照のみ、コピーしない想定)
 └── recordings/
     └── current.<ext>             # 直近の録音(使い捨て。次の録音開始時に上書き/削除)
 ```
@@ -363,9 +394,10 @@ MVPでは録音を永続保存しないため、`recordings/current.<ext>` の1�
 
 ## パフォーマンス最適化
 
-- 波形データはロード時に一度だけ計算し、`WaveformData` としてメモリキャッシュする(PRDの表示遅延要件に対応)
+- 波形データはロード時に一度だけ計算し、`WaveformData` としてメモリキャッシュする(PRDの「波形描画2秒以内」要件に対応)
 - 再生位置の更新はネイティブ側のイベント通知を利用し、JS側での高頻度ポーリングを避ける
-- 録音停止から自動再生までの処理(ファイルクローズ→再オープン)を最小限にするため、録音停止時点で `Recording` メタデータ(duration等)を先に確定し、UI表示を即座に更新してから再生を開始する
+- 録音停止から自動再生までの処理(ファイルクローズ→再オープン)を最小限にするため、録音停止時点で `Recording` メタデータ(duration等)を先に確定し、UI表示を即座に更新してから再生を開始する(PRDの「録音停止から自動再生300ms以内」要件に対応)
+- 再生開始遅延をPRDの「200ms以内」要件に収めるため、`PracticeTrack`/`Recording` の読み込み完了時点でAudio Engineに音声を事前ロードしておき、再生ボタン押下時は「再生開始」コマンドの発行のみを行う(ファイルオープン等の重い処理を再生ボタン押下のタイミングで行わない)
 
 ## セキュリティ考慮事項
 
@@ -382,8 +414,10 @@ MVPでは録音を永続保存しないため、`recordings/current.<ext>` の1�
 | 練習音声の読み込み失敗(非対応形式・破損) | ロード処理を中断し、既存状態を維持 | 「音声ファイルを読み込めませんでした。対応形式(MP3/WAV/M4A)を確認してください」 |
 | マイク権限が拒否されている | 録音を開始せず、確認ダイアログを表示する(下記「マイク権限拒否時のフロー」参照) | 「マイクへのアクセスが許可されていません」+ ボタン「設定を開く」「キャンセル」 |
 | 録音中にストレージ容量不足 | 録音を安全に停止し、これまでの録音データを破棄 | 「端末の空き容量が不足しているため録音を停止しました」 |
-| 録音中にアプリがバックグラウンドに遷移 | 録音を安全に停止する(OS制約に依存) | 「録音がバックグラウンド遷移により停止しました」 |
+| 録音中にアプリがバックグラウンドに遷移 | 録音を安全に停止する(継続はサポートしない。理由は下記) | 「録音がバックグラウンド遷移により停止しました」 |
 | 再生エンジンの内部エラー | 再生を停止し、状態を `idle` にリセット | 「再生中にエラーが発生しました。もう一度お試しください」 |
+
+**バックグラウンド遷移時の判断根拠**: PRDの非機能要件は「録音データが失われず継続または安全に停止される」と2つの選択肢を許容しているが、iOS/AndroidともバックグラウンドでのマイクI/O継続には追加のOS権限設定・バックグラウンド実行時間制限への対応が必要であり、MVPの開発コストに見合わないと判断した。そのため本書では「安全停止」のみを採用する。バックグラウンド録音継続がユーザーから強く求められた場合は、P1以降で追加検討する。
 
 ### マイク権限拒否時のフロー
 

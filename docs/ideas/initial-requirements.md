@@ -1,8 +1,9 @@
-# Voice Transcript Player - アイデアメモ
+# Repeating Recorder - アイデアメモ
 
 ## このドキュメントの位置づけ
 
 このドキュメントは壁打ち・ブレストの成果物で、正式な仕様書ではありません。
+正式な仕様は `docs/design/product-requirements.md`(PRD)を参照してください。
 
 > **レビュー履歴**: 
 

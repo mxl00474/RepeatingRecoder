@@ -3,6 +3,8 @@
 > 対象PRD: `docs/design/product-requirements.md`
 > 対象機能設計書: `docs/design/functional-design.md`
 > 対象アーキテクチャ設計書: `docs/design/architecture.md`
+> 対象開発ガイドライン: `docs/design/development-guidelines.md`
+> 対象用語集: `docs/design/glossary.md`
 
 ## プロジェクト構造(リポジトリ全体)
 
@@ -37,12 +39,50 @@ RepeatingRecoder/
 
 ## ディレクトリ詳細(`mobile/src/`)
 
+以降の各節で1ディレクトリずつ役割を説明する。全体像は以下の通り(各ファイルの詳細は各節を参照):
+
+```
+mobile/src/
+├── screens/
+│   ├── MainScreen.tsx
+│   └── MainScreen.test.tsx
+├── components/
+│   ├── PracticePane.tsx
+│   ├── PracticePane.test.tsx
+│   ├── RecordingPane.tsx
+│   ├── RecordingPane.test.tsx
+│   ├── WaveformView.tsx
+│   ├── WaveformView.test.tsx
+│   ├── PlaybackControls.tsx
+│   ├── PlaybackControls.test.tsx
+│   ├── RecordButton.tsx
+│   └── RecordButton.test.tsx
+├── controllers/
+│   ├── PracticePlaybackController.ts
+│   ├── PracticePlaybackController.test.ts
+│   ├── RecordingController.ts
+│   └── RecordingController.test.ts
+├── services/
+│   ├── WaveformService.ts
+│   └── WaveformService.test.ts
+├── hooks/                    # 将来追加する場合
+├── types/
+│   ├── PracticeTrack.ts
+│   ├── Recording.ts
+│   ├── WaveformData.ts
+│   ├── PlaybackState.ts
+│   ├── RecordingState.ts
+│   ├── AudioLoadError.ts
+│   └── PermissionDeniedError.ts
+└── App.tsx
+```
+
 ### screens/
 
 **役割**: 画面単位のコンポーネントを配置する。MVPでは `MainScreen` のみ
 
 **配置ファイル**:
-- `MainScreen.tsx`: 上下2ペイン(練習音声/録音)のレイアウトと、`controllers/` の呼び出しを行うルートコンポーネント
+- `MainScreen.tsx`: `components/PracticePane` と `components/RecordingPane` を上下に配置し、`controllers/` の呼び出しと両ペイン間の調停(録音開始時の練習音声自動一時停止など)を行うルートコンポーネント
 
 **命名規則**:
 - PascalCase + `Screen` 接尾辞(例: `MainScreen.tsx`)
@@ -63,6 +103,8 @@ screens/
 **役割**: 複数画面から再利用されうる、状態を持たない/薄いUI部品を配置する
 
 **配置ファイル**:
+- `PracticePane.tsx`: 練習音声側の波形+操作ボタンをまとめたペイン(機能設計書「MainScreenの責務」参照)。`WaveformView`と`PlaybackControls`を内包する
+- `RecordingPane.tsx`: 録音側の波形+操作ボタンをまとめたペイン。`WaveformView`と`RecordButton`を内包する
 - `WaveformView.tsx`: 波形データ(`WaveformData`)と再生位置を受け取り描画するプレゼンテーショナルコンポーネント
 - `PlaybackControls.tsx`: 再生/一時停止/早送り/巻き戻し/速度選択ボタン群
 - `RecordButton.tsx`: 録音開始/停止ボタン
@@ -71,12 +113,16 @@ screens/
 - PascalCase(例: `WaveformView.tsx`)
 
 **依存関係**:
-- 依存可能: `types/`
+- 依存可能: `types/`。`PracticePane`/`RecordingPane`は同じ`components/`内の`WaveformView`/`PlaybackControls`/`RecordButton`に依存してよい(コンポーネントの合成)
 - 依存禁止: `controllers/`, `services/`(コンポーネントはpropsで受け取ったデータ・コールバックのみを扱い、ロジックを持たない)
 
 **例**:
 ```
 components/
+├── PracticePane.tsx
+├── PracticePane.test.tsx
+├── RecordingPane.tsx
+├── RecordingPane.test.tsx
 ├── WaveformView.tsx
 ├── WaveformView.test.tsx
 ├── PlaybackControls.tsx
@@ -120,7 +166,7 @@ controllers/
 - PascalCase + `Service` 接尾辞
 
 **依存関係**:
-- 依存可能: `types/`
+- 依存可能: `types/`。`WaveformService`は音声ファイルのデコード(Audio Engine相当のネイティブモジュール)とファイルシステムへの読み取りアクセスを行ってよい(機能設計書のシステム構成図で`WaveformService --> FS`と定義されている通り)
 - 依存禁止: `controllers/`, `screens/`, `components/`
 
 **例**:
@@ -135,7 +181,8 @@ services/
 **役割**: 機能設計書で定義したドメイン型を配置する
 
 **配置ファイル**:
-- `PracticeTrack.ts`, `Recording.ts`, `WaveformData.ts`, `PlaybackState.ts`
+- `PracticeTrack.ts`, `Recording.ts`, `WaveformData.ts`, `PlaybackState.ts`, `RecordingState.ts`
+- カスタムエラークラス(`AudioLoadError.ts`, `PermissionDeniedError.ts`)もここに配置する(専用の`errors/`ディレクトリは設けず、エラー型もドメイン型の一種として扱う)
 
 **命名規則**:
 - PascalCase(型名とファイル名を一致させる)
@@ -150,8 +197,27 @@ types/
 ├── PracticeTrack.ts
 ├── Recording.ts
 ├── WaveformData.ts
-└── PlaybackState.ts
+├── PlaybackState.ts
+├── RecordingState.ts
+├── AudioLoadError.ts
+└── PermissionDeniedError.ts
 ```
+
+### plugins/(`mobile/` 直下、該当する場合)
+
+**役割**: Expoの標準Config Plugin(`expo-audio`等が提供するもの)だけではネイティブ設定が不足する場合に追加する、カスタムConfig Pluginを配置する
+
+**配置ファイル**: `withXxx.ts` 形式(Expo Config Pluginの慣習である`with`接頭辞 + 対象機能名)
+
+**命名規則**: camelCase(`with`接頭辞)
+
+**例**:
+```
+plugins/
+└── withMicrophonePermissionMessage.ts   # マイク権限の説明文をネイティブ設定に注入する等
+```
+
+MVP開始時点でカスタムConfig Pluginが不要であれば、このディレクトリは作成しない(標準のConfig Pluginで十分な場合が多い)。
 
 ## テストファイルの配置
 
@@ -182,7 +248,8 @@ E2Eテストは自動化ツールを導入しない方針(アーキテクチャ�
 
 ### ファイル名
 - コンポーネント・コントローラー・サービス・型定義ファイル: PascalCase(React Native/TypeScriptの一般的な慣習に合わせる)
-- 純粋関数のユーティリティ(将来追加する場合): camelCase(例: `formatDuration.ts`)
+- 純粋関数のユーティリティ(将来追加する場合): camelCase(例: `formatDuration.ts`)。配置先は `mobile/src/services/` 直下とする(独立した`utils/`ディレクトリは、ファイル数が増えて分離が必要になった時点で切り出す)
+- カスタムReact Hooks・Context(将来追加する場合): `use`接頭辞のcamelCase(例: `usePlaybackState.ts`)。配置先は `mobile/src/hooks/` を新設する
 
 ### テストファイル名
 - パターン: `[テスト対象ファイル名].test.ts(x)`
@@ -196,11 +263,15 @@ E2Eテストは自動化ツールを導入しない方針(アーキテクチャ�
 screens/
     ↓ (OK)
 components/ , controllers/
-    ↓ (OK, controllersのみ)
+    ↓ (OK, controllers/servicesのみ)
 services/
     ↓ (OK)
-types/
+Audio Engine(ネイティブモジュール) / ファイルシステム
+    ↓
+types/ (全レイヤーから参照可能。他レイヤーへは依存しない)
 ```
+
+`controllers/`・`services/`はいずれもAudio Engine(ネイティブの音声再生・録音・デコードモジュール)およびファイルシステムへ依存してよい(`architecture.md`の「コントローラー/サービスレイヤー」定義、機能設計書のシステム構成図に対応)。
 
 **禁止される依存**:
 - `types/` → 他のいずれのレイヤーへの依存(❌)
@@ -217,7 +288,7 @@ types/
 ### 機能追加時の配置方針
 
 1. **P1(録音保存機能)**: `controllers/RecordingController.ts` に保存オプションを追加する形で拡張し、保存された録音の一覧管理が必要になった時点で `controllers/recording/` のようなサブディレクトリ化を検討する
-2. **P2(AI発音変換)**: サーバーサイド処理が必要になった場合、`backend/` 配下にAPIクライアント層を新設し、`mobile/src/services/` に `PronunciationConversionService.ts` を追加する形で拡張する
+2. **P2(AI発音変換)**: サーバーサイド処理が必要になった場合、`backend/` 配下に変換ロジック本体(`PronunciationConversionService`)を新設し、`mobile/src/services/` にはそれを呼び出すAPIクライアント層として `PronunciationConversionClient.ts` を追加する(モバイル側とバックエンド側で同名クラスにならないよう命名を分ける。development-guidelines.mdのPythonコード例`PronunciationConversionService`はバックエンド側を指す)
 
 ### ファイルサイズの管理
 

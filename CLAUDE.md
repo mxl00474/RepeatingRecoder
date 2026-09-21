@@ -10,18 +10,17 @@
 
 ## プロジェクト概要 / Project Overview
 
-**リポジトリ名**: VoiceTranscript
-**用途**: 英語の動画または音声を読み込んで日本語の音声で字幕をつけるアプリを開発予定。このアプリの開発プロジェクトとなります。
+**リポジトリ名**: RepeatingRecoder
+**用途**: 英語のリピーティング練習用に、練習音声とユーザー自身の発話録音を即座に比較できるモバイルアプリを開発する。このアプリの開発プロジェクトとなります。
 **開発手法**: スペック駆動開発 (Spec-Driven Development)
-**構築中のプロダクト**: **Voice Transcript Player** — 音声で字幕をつけるアプリ
+**構築中のプロダクト**: **Repeating Recorder** — リピーティング練習用 音声比較レコーダー
 
-### Voice Transcript Player とは
+### Repeating Recorder とは
 
-英語の動画または音声を読み込み、無声音部分を検知して音声を区切った上で、区切った各音声部分に続いて以下を音声で出力する
-- スピードを落とした英語音声
-- 日本語訳の音声
-ターゲットユーザーは英会話力を向上させたいビジネスパーソン・学生。
-詳細は `docs/ideas/initial-requirements.md` を参照。
+練習用の英語音声(お手本)を画面上半分に、ユーザー自身の発話を録音した音声を画面下半分に波形付きで表示し、両者を即座に切り替えて聴き比べながら発音を練習できるアプリ。
+録音ボタン1つで「練習音声の自動一時停止 → 録音 → 停止後に自動再生」まで完結し、リピーティング練習のハードルを下げることを狙う。
+ターゲットユーザーは英会話力(特に発音)を向上させたいビジネスパーソン・学生。
+詳細は `docs/design/product-requirements.md` を参照(壁打ちの初期アイデアメモは `docs/ideas/initial-requirements.md`)。
 
 ---
 
@@ -375,7 +374,7 @@ none of the git remotes configured for this repository point to a known GitHub h
 curl -s -X POST \
   -H "Authorization: token ${GH_TOKEN}" \
   -H "Accept: application/vnd.github+json" \
-  https://api.github.com/repos/mxl00474/VoiceTranscript/pulls \
+  https://api.github.com/repos/mxl00474/RepeatingRecoder/pulls \
   -d "$(cat <<'EOF'
 {
   "title": "PRタイトル",
@@ -515,4 +514,5 @@ EOF
 
 ## 現在の実装状態 / Current Implementation State
 
-`docs/ideas/initial-requirements.md` に詳細なアイデアメモあり。
+`/setup-project` により永続的ドキュメント6点(`docs/design/`配下)が作成済み。実装(`mobile/`, `backend/`)は未着手。
+壁打ちの初期アイデアメモは `docs/ideas/initial-requirements.md` を参照。

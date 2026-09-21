@@ -5,7 +5,7 @@
 このドキュメントは、Repeating Recorder プロジェクト内で使用される用語の定義を管理します。
 `docs/design/product-requirements.md`、`functional-design.md`、`architecture.md`、`repository-structure.md`、`development-guidelines.md` で使われる用語を統一的に定義するものです。
 
-**更新日**: 2026-09-20
+**更新日**: 2026-09-21
 
 ## ドメイン用語
 
@@ -91,6 +91,18 @@
 
 **関連ドキュメント**: [アーキテクチャ設計書](./architecture.md#テクノロジースタック)
 
+**関連用語**: [New Architecture](#new-architecture)
+
+### New Architecture
+
+**定義**: React Nativeの新しいネイティブ連携基盤(Fabric レンダラー + TurboModules)の総称。React Native 0.76以降デフォルト有効、0.82以降は無効化不可
+
+**本プロジェクトでの用途**: 本プロジェクトはNew Architecture有効を前提に開発する。ライブラリ選定時の最重要基準としており、姉妹プロジェクト(VoiceTranscript)では非対応ライブラリ(`react-native-track-player`)が原因でクラッシュした実例がある
+
+**関連ドキュメント**: [アーキテクチャ設計書「音声再生・録音ライブラリの選定調査」](./architecture.md#音声再生録音ライブラリの選定調査)
+
+**関連用語**: [React Native](#react-native)
+
 ### TypeScript
 
 **定義**: JavaScriptに静的型付けを追加したプログラミング言語
@@ -103,6 +115,8 @@
 
 **関連ドキュメント**: [開発ガイドライン](./development-guidelines.md#コーディング規約--typescript)
 
+**関連用語**: なし
+
 ### react-native-svg
 
 **定義**: React Native上でSVG(ベクター画像)を描画するためのライブラリ
@@ -112,6 +126,8 @@
 **本プロジェクトでの用途**: 練習用音声・録音の波形描画に使用する
 
 **関連ドキュメント**: [機能設計書](./functional-design.md#技術スタック)
+
+**関連用語**: [波形データ](#波形データ-waveform-data)
 
 ### Vitest
 
@@ -125,6 +141,20 @@
 
 **関連ドキュメント**: [開発ガイドライン](./development-guidelines.md#テスト戦略)
 
+**関連用語**: [React Native Testing Library](#react-native-testing-library)
+
+### React Native Testing Library
+
+**定義**: Reactコンポーネントをユーザー操作に近い形でテストするためのライブラリ
+
+**公式サイト**: https://callstack.github.io/react-native-testing-library/
+
+**本プロジェクトでの用途**: `PracticePane`/`RecordingPane`等のコンポーネントと、`controllers/`を結合した統合テスト(モックしたAudio Engineと組み合わせる)に使用する
+
+**関連ドキュメント**: [アーキテクチャ設計書「テスト戦略」](./architecture.md#テスト戦略)、[開発ガイドライン](./development-guidelines.md#テスト戦略)
+
+**関連用語**: [Vitest](#vitest)
+
 ### Expo (managed workflow)
 
 **定義**: React Nativeアプリのネイティブプロジェクト(iOS/Android)の生成・管理・ビルドを代行するツール群、およびその開発方式
@@ -137,7 +167,35 @@
 
 **関連ドキュメント**: [アーキテクチャ設計書](./architecture.md#開発方式-expo管理下-managed-workflow-を採用)、[リポジトリ構造定義書](./repository-structure.md)
 
-**関連用語**: [expo-dev-client](#expo-dev-client)、[expo-audio](#expo-audio)
+**関連用語**: [expo-dev-client](#expo-dev-client)、[expo-audio](#expo-audio)、[Continuous Native Generation (CNG)](#continuous-native-generation-cng)、[EAS Build](#eas-build)
+
+### Continuous Native Generation (CNG)
+
+**定義**: `ios/`・`android/`ネイティブプロジェクトをリポジトリにコミットせず、`app.json`の設定から`npx expo prebuild`でその都度生成する開発方式
+
+**本プロジェクトでの用途**: `mobile/`はこの方式を採用する。ネイティブプロジェクトを直接編集する代わりに、`app.json`とConfig Pluginで設定する(`repository-structure.md`参照)
+
+**関連ドキュメント**: [アーキテクチャ設計書](./architecture.md#開発方式-expo管理下-managed-workflow-を採用)、[リポジトリ構造定義書](./repository-structure.md)
+
+**関連用語**: [Expo (managed workflow)](#expo-managed-workflow)、[Config Plugin](#config-plugin)
+
+### Config Plugin
+
+**定義**: Continuous Native Generationで生成されるネイティブプロジェクトに対し、ビルド設定・権限設定等をコード(TypeScript/JavaScript)で指定する仕組み
+
+**本プロジェクトでの用途**: マイク権限の説明文など、標準のConfig Pluginでカバーできない設定が必要な場合、`mobile/plugins/`にカスタムConfig Pluginを追加する(`repository-structure.md`の`plugins/`節参照)
+
+**関連用語**: [Continuous Native Generation (CNG)](#continuous-native-generation-cng)
+
+### EAS Build
+
+**定義**: Expo公式のクラウドビルドサービス。Macを保有していなくてもiOSアプリのビルドが可能
+
+**本プロジェクトでの用途**: `mobile/eas.json`で`development`(開発ビルド)/`preview`(内部配布)/`production`(ストア提出用)の3プロファイルを使い分ける(`architecture.md`「ビルド・デプロイ戦略」参照)
+
+**関連ドキュメント**: [アーキテクチャ設計書「ビルド・デプロイ戦略」](./architecture.md#ビルドデプロイ戦略)
+
+**関連用語**: [expo-dev-client](#expo-dev-client)
 
 ### expo-dev-client
 
@@ -169,6 +227,8 @@
 
 **関連ドキュメント**: [アーキテクチャ設計書](./architecture.md#テクノロジースタック)
 
+**関連用語**: なし
+
 ## 略語・頭字語
 
 ### MVP
@@ -193,7 +253,7 @@
 
 **意味**: 重要業績評価指標
 
-**本プロジェクトでの使用**: `docs/design/product-requirements.md` の「成功指標」節で定義される、継続利用率やセッション時間などの指標
+**本プロジェクトでの使用**: `docs/design/product-requirements.md` の「成功指標」節で定義される、継続利用率やセッション時間などの指標。例: 週3回以上利用するユーザー比率30%以上、1セッション平均利用時間5分以上(詳細は`product-requirements.md`「成功指標(KPI)」参照)
 
 ### P0 / P1 / P2
 
@@ -227,19 +287,31 @@ Audio Engine / ファイルレイヤー (ネイティブモジュール、端末
 
 **参考資料**: [アーキテクチャ設計書](./architecture.md#アーキテクチャパターン)、[リポジトリ構造定義書](./repository-structure.md)
 
-### コントローラー (Controller)
+### コントローラー/サービス (Controller/Service)
 
-**定義**: 本プロジェクトにおいて、再生・録音といった状態を持つビジネスロジックを担うクラスの呼称
+**定義**: 本プロジェクトにおいて、レイヤードアーキテクチャの「コントローラー/サービスレイヤー」を構成するクラスの呼称。状態を持つビジネスロジックを担うものを「コントローラー」、UIの状態を持たない純粋な処理を担うものを「サービス」と呼び分ける
 
-**本プロジェクトでの適用**: `PracticePlaybackController`(練習音声の再生制御)と `RecordingController`(録音制御)の2つが該当する。Reactコンポーネントに依存せず、UIから独立してテスト可能な設計とする
+**本プロジェクトでの適用**:
+- コントローラー: `PracticePlaybackController`(練習音声の再生制御)、`RecordingController`(録音制御)。Reactコンポーネントに依存せず、UIから独立してテスト可能な設計とする
+- サービス: `WaveformService`(音声ファイルから波形データを生成する。詳細は[波形データ](#波形データ-waveform-data)参照)
 
 **関連コンポーネント**: [機能設計書「コンポーネント設計」](./functional-design.md#コンポーネント設計)
+
+**関連用語**: [AudioEngine](#audioengine)
+
+### AudioEngine
+
+**定義**: レイヤードアーキテクチャ図で、ネイティブの音声再生・録音・デコード処理を抽象化して表す層の呼称(特定のクラス名ではなく概念上の呼び名)
+
+**本プロジェクトでの適用**: 実体は`expo-audio`(暫定推奨)等のネイティブモジュール。`controllers/`・`services/`からこの層を呼び出す(`repository-structure.md`の依存関係ルール参照)
+
+**関連コンポーネント**: [レイヤードアーキテクチャ](#レイヤードアーキテクチャ-layered-architecture)、[expo-audio](#expo-audio)
 
 ## ステータス・状態
 
 ### PlaybackStatus(再生状態)
 
-`PracticePlaybackController` と `RecordingController` が共通で扱う再生状態の型。
+`PracticePlaybackController` が扱う、練習音声の再生状態の型。
 
 | ステータス | 意味 | 遷移条件 | 次の状態 |
 |----------|------|---------|---------|
@@ -261,6 +333,23 @@ stateDiagram-v2
 
 **実装**: `mobile/src/types/PlaybackState.ts`(`docs/design/functional-design.md` 参照)
 
+**関連用語**: [RecordingStatus](#recordingstatus録音状態)
+
+### RecordingStatus(録音状態)
+
+`RecordingController` が扱う、録音・録音再生の状態の型。`PlaybackStatus`とは別の型として定義される(録音中を表す`recording`を持つため)。
+
+| ステータス | 意味 | 遷移条件 | 次の状態 |
+|----------|------|---------|---------|
+| `idle` | 録音・再生いずれも行っていない初期状態 | アプリ起動時、または前回録音の破棄直後 | `recording`(録音開始時) |
+| `recording` | 録音中 | 録音ボタン押下 | `playing`(録音停止・自動再生開始時) |
+| `playing` | 録音済み音声の再生中 | 録音停止による自動再生、または再生ボタン押下 | `paused`, `recording`(再録音時) |
+| `paused` | 録音済み音声の再生一時停止中 | 一時停止ボタン押下 | `playing`, `recording`(再録音時) |
+
+**実装**: `mobile/src/types/RecordingState.ts`(`docs/design/functional-design.md` 参照)。「画面遷移図」の状態名との対応: `Recording`=`recording`、`RecordingPlayback`=`playing`
+
+**関連用語**: [PlaybackStatus](#playbackstatus再生状態)
+
 ## データモデル用語
 
 ### PracticeTrack
@@ -272,6 +361,7 @@ stateDiagram-v2
 - `fileUri`: 端末内の音声ファイルURI
 - `durationMs`: 音声の総再生時間
 - `waveform`: 表示用の波形データ
+- `loadedAt`: 読み込み日時
 
 **関連エンティティ**: [WaveformData](#waveformdata)
 
@@ -286,6 +376,7 @@ stateDiagram-v2
 - `fileUri`: 一時保存された録音ファイルのURI
 - `durationMs`: 録音時間
 - `waveform`: 表示用の波形データ
+- `recordedAt`: 録音日時
 
 **関連エンティティ**: [WaveformData](#waveformdata)
 
@@ -301,6 +392,29 @@ stateDiagram-v2
 
 **関連エンティティ**: [PracticeTrack](#practicetrack)、[Recording](#recording)
 
+### PlaybackState
+
+**定義**: 練習音声の再生状態を表すエンティティ(`PracticePlaybackController`が保持)
+
+**主要フィールド**:
+- `status`: [PlaybackStatus](#playbackstatus再生状態)
+- `positionMs`: 現在の再生位置
+- `durationMs`: 対象音声の総時間
+- `playbackRate`: 再生速度(0.5 / 0.75 / 1.0 / 1.25)
+
+**関連エンティティ**: [PracticeTrack](#practicetrack)、[RecordingState](#recordingstate)
+
+### RecordingState
+
+**定義**: 録音・録音再生の状態を表すエンティティ(`RecordingController`が保持)
+
+**主要フィールド**:
+- `status`: [RecordingStatus](#recordingstatus録音状態)
+- `positionMs`: 録音済み音声の再生位置(録音中は常に0)
+- `durationMs`: 録音時間(録音中はリアルタイム更新)
+
+**関連エンティティ**: [Recording](#recording)、[PlaybackState](#playbackstate)
+
 ## エラー・例外
 
 ### AudioLoadError
@@ -315,7 +429,7 @@ stateDiagram-v2
 - ユーザー: 対応フォーマット(MP3/WAV/M4A)のファイルを選択し直す
 - 開発者: `fileUri` が有効か、デコード処理の例外内容をログで確認する
 
-**実装箇所**: `mobile/src/controllers/`(機能設計書「エラーハンドリング」参照)
+**実装箇所**: `mobile/src/types/AudioLoadError.ts`(`repository-structure.md`参照。機能設計書「エラーハンドリング」も参照)
 
 **使用例**:
 ```typescript
@@ -334,7 +448,7 @@ throw new AudioLoadError('音声ファイルを読み込めませんでした', 
 - ユーザー: 表示される確認ダイアログの「設定を開く」ボタンから、OSのアプリ設定画面(マイク権限)へ直接遷移して権限を有効にする(`docs/design/functional-design.md` の「マイク権限拒否時のフロー」参照)
 - 開発者: 権限リクエストのタイミング・OS別の権限APIの挙動(iOSは再リクエスト不可、Androidは「今後表示しない」選択時のみ設定画面遷移が必須)を確認する
 
-**実装箇所**: `mobile/src/controllers/RecordingController.ts`
+**実装箇所**: `mobile/src/types/PermissionDeniedError.ts`(`repository-structure.md`参照。`RecordingController`からスローされる)
 
 **使用例**:
 ```typescript
@@ -343,41 +457,44 @@ throw new PermissionDeniedError('microphone');
 
 ## 索引
 
-### あ行
-- [波形データ](#波形データ-waveform-data) - ドメイン用語
-- [リピーティング](#リピーティング-repeating) - ドメイン用語(か行だが便宜上こちらに記載)
-
 ### か行
-- [KPI](#kpi) - 略語
-- [コントローラー](#コントローラー-controller) - アーキテクチャ用語
-
-### さ行
-- [録音](#録音-recording) - ドメイン用語
-- [PlaybackStatus](#playbackstatus再生状態) - ステータス・状態
-
-### た行
-- [練習用音声](#練習用音声-practice-track) - ドメイン用語
+- [コントローラー/サービス](#コントローラーサービス-controllerservice) - アーキテクチャ用語
 
 ### は行
+- [波形データ](#波形データ-waveform-data) - ドメイン用語
 - [比較再生](#比較再生) - ドメイン用語
-- [PRD](#prd) - 略語
 
 ### ら行
+- [リピーティング](#リピーティング-repeating) - ドメイン用語
 - [レイヤードアーキテクチャ](#レイヤードアーキテクチャ-layered-architecture) - アーキテクチャ用語
+- [練習用音声](#練習用音声-practice-track) - ドメイン用語
+- [録音](#録音-recording) - ドメイン用語
 
 ### A-Z
+- [AudioEngine](#audioengine) - アーキテクチャ用語
 - [AudioLoadError](#audioloaderror) - エラー・例外
+- [Config Plugin](#config-plugin) - 技術用語
+- [Continuous Native Generation (CNG)](#continuous-native-generation-cng) - 技術用語
+- [EAS Build](#eas-build) - 技術用語
 - [Expo (managed workflow)](#expo-managed-workflow) - 技術用語
 - [expo-audio](#expo-audio) - 技術用語
 - [expo-dev-client](#expo-dev-client) - 技術用語
 - [FastAPI](#fastapi) - 技術用語
+- [KPI](#kpi) - 略語
 - [MVP](#mvp) - 略語
+- [New Architecture](#new-architecture) - 技術用語
 - [P0 / P1 / P2](#p0--p1--p2) - 略語
 - [PermissionDeniedError](#permissiondeniederror) - エラー・例外
+- [PlaybackState](#playbackstate) - データモデル用語
+- [PlaybackStatus](#playbackstatus再生状態) - ステータス・状態
 - [PracticeTrack](#practicetrack) - データモデル用語
+- [PRD](#prd) - 略語
 - [React Native](#react-native) - 技術用語
+- [React Native Testing Library](#react-native-testing-library) - 技術用語
+- [react-native-svg](#react-native-svg) - 技術用語
 - [Recording](#recording) - データモデル用語
+- [RecordingState](#recordingstate) - データモデル用語
+- [RecordingStatus](#recordingstatus録音状態) - ステータス・状態
 - [TypeScript](#typescript) - 技術用語
 - [Vitest](#vitest) - 技術用語
 - [WaveformData](#waveformdata) - データモデル用語
-- [react-native-svg](#react-native-svg) - 技術用語
