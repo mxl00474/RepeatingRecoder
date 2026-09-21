@@ -1,13 +1,15 @@
-# Android ネイティブビルド (Cloud Build)
+# Android ネイティブビルド (Cloud Build) — release ビルドタイプ
 # GitHub Actionsから `gcloud builds submit --config=cloudbuild/android/cloudbuild.yaml` で呼び出す想定。
-# feature/develop ブランチの動作確認用ビルド。署名は行わない(assembleDebugのみ、
-# Android Gradle Pluginが自動生成する開発用鍵で署名される)。
+# `develop` ブランチへのマージ時に自動実行され、日常の動作確認用に使う「APK単体で起動できる」ビルド。
 #
-# 「Native Build」の考え方: ここで生成したAPKを一度端末にインストールしておけば、
-# ネイティブ依存に変更が無い限り、以降は `npm run dev:client` でMetroに接続するだけで
-# JS側の変更を都度確認できる(再度このCloud Buildを実行する必要はない)。
-# ネイティブ依存(app.jsonの設定変更・ネイティブモジュール追加等)を変更した場合のみ、
-# このワークフローを再実行して新しいAPKを作り直す。
+# JSバンドルを埋め込む(Metro不要・単体起動可能)ため `assembleDebug` ではなく `assembleRelease` を使う。
+# 署名は Android Gradle Plugin が自動生成する debug.keystore を流用する(release ビルドタイプの
+# デフォルト設定そのまま。`mobile/android/app/build.gradle` 参照)。ストア提出用の実署名鍵ではないため、
+# Secret Manager等の鍵管理は不要。本番リリース(mainブランチ)向けの実署名は別途整備する。
+#
+# applicationId には `mobile/plugins/withAndroidApplicationIdSuffix.js` により ".develop" サフィックスが
+# 付与され、feature ブランチ用ビルド(cloudbuild-dev-client.yaml, ".dev"サフィックス)や将来の本番ビルドと
+# 同一端末に共存インストールできる。
 #
 # 詳細: docs/operations/deploy-android.md
 timeout: 3600s # 60分(org.gradle.parallel=falseに変更し所要時間が未知数のため、実績が取れるまで余裕を持たせる)
@@ -62,7 +64,7 @@ steps:
       - GRADLE_USER_HOME=/workspace/.gradle-cache
     args:
       - -c
-      - ./gradlew assembleDebug
+      - ./gradlew assembleRelease
 
   # 更新後のキャッシュをGCSへ保存(ここまで到達 = ビルド成功)
   - id: save-cache
@@ -83,5 +85,5 @@ steps:
       - -c
       - |
         gsutil -m cp \
-          mobile/android/app/build/outputs/apk/debug/*.apk \
+          mobile/android/app/build/outputs/apk/release/*.apk \
           gs://${_ARTIFACT_BUCKET}/${BUILD_ID}/

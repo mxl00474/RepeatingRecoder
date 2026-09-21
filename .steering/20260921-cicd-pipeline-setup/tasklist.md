@@ -21,48 +21,62 @@
 
 - [x] ~~`.github/workflows/android-cloud-build.yml`(main限定トリガー) / `android-dev-client-build.yml`(手動専用) / 署名付き`cloudbuild.yaml` / `cloudbuild-dev-client.yaml`を作成~~(ユーザーフィードバックにより方針を訂正: トリガーは`main`ではなく`feature/*`(手動)・`develop`(自動)、署名は不要。フェーズ3で作り直し)
 
-## フェーズ3: 方針訂正後の再実装
+## フェーズ3(2版・訂正済み): feature/develop共通のdebugビルド1本化
+
+- [x] ~~`.github/workflows/android-cloud-build.yml`を1本化し、`develop`自動+任意ブランチ手動実行、`assembleDebug`のみの構成に統一~~(ユーザーフィードバックにより方針を訂正: `develop`のAPKは単体起動できる必要があるため`assembleRelease`が必要。`feature/*`は引き続き`assembleDebug`。フェーズ4で2ワークフロー構成に作り直し)
+
+## フェーズ4: 3版(最終)・develop=release / feature=debug の2ワークフロー構成
 
 - [x] ユーザーからのフィードバックを反映し `requirements.md` / `design.md` を改訂(改訂履歴を明記)
-- [x] `.github/workflows/android-dev-client-build.yml` を削除(1ワークフローに統合)
-- [x] `cloudbuild/android/cloudbuild-dev-client.yaml` を削除(`cloudbuild.yaml` に統合)
-- [x] `cloudbuild/android/cloudbuild.yaml` を書き直す(署名なし・`assembleDebug`のみ)
-- [x] `.github/workflows/android-cloud-build.yml` を書き直す
-  - [x] トリガーを `develop` への push(自動)+ `workflow_dispatch`(任意ブランチでの手動実行)に変更
-  - [x] アーティファクト名にブランチ名を含める(複数`feature/*`ブランチの成果物を区別するため)
-  - [x] Slack通知ステップを維持
-- [x] `cloudbuild/android/Dockerfile` は変更不要(署名有無に依存しないビルド用イメージ定義のため)
+- [x] `mobile/plugins/withAndroidApplicationIdSuffix.js`(Expo Config Plugin)を新規作成
+  - [x] `buildTypes.debug` に `.dev`、`buildTypes.release` に `.develop` の applicationIdSuffix を注入するロジックを実装
+  - [x] `signingConfigs.debug` ブロックを誤って書き換えないよう、中括弧の深さで `buildTypes` ブロックをスコープする実装にする
+  - [x] `mobile/app.json` の `plugins` に登録する
+- [x] `mobile/`に依存関係をインストールし、`npx expo prebuild --platform android --clean`を実行して実際に動作検証する
+  - [x] 生成された `android/app/build.gradle` の `buildTypes.debug`/`buildTypes.release` に意図通り挿入されることを確認
+  - [x] `signingConfigs.debug` が書き換えられていないことを確認
+  - [x] `release`ビルドタイプがデフォルトで`signingConfigs.debug`を使う(=Secret Manager不要)ことを実際の生成物で確認
+  - [x] 検証用に一時設定した `android.package` を元に戻し、生成物(`android/`)・`node_modules`を削除してリポジトリをクリーンな状態に戻す
+- [x] `cloudbuild/android/cloudbuild.yaml` を書き直す(release: `assembleRelease`のみ、debug鍵流用、署名鍵管理なし)
+- [x] `cloudbuild/android/cloudbuild-dev-client.yaml` を新規作成(debug: `assembleDebug`)
+- [x] `.github/workflows/android-cloud-build.yml` を書き直す(develop用・release、`develop`への自動push + 手動実行)
+- [x] `.github/workflows/android-dev-client-build.yml` を新規作成(feature用・debug、`workflow_dispatch`のみ、ブランチ名入りアーティファクト名)
+- [x] `cloudbuild/android/Dockerfile` は変更不要(署名有無・ビルドタイプに依存しないビルド用イメージ定義のため)
 
-## フェーズ4: 手順書の作り直し
+## フェーズ5: 手順書の作り直し
 
 - [x] `docs/operations/deploy-android.md` を書き直す
-  - [x] 対象範囲を「`feature/*`(手動)・`develop`(自動)のみ、`main`は対象外」と明記
-  - [x] 署名鍵管理(Secret Manager)関連の手順をすべて削除
+  - [x] 「ビルドの使い分け」表でdevelop用(release)・feature用(debug)の違いを一覧化
+  - [x] 「署名について」節で、debug鍵流用の仕組みと実際に検証した内容を明記
+  - [x] 「applicationIdSuffixによる共存」節を追加
   - [x] GCPプロジェクト作成〜API有効化(secretmanagerは不要である旨を明記)
-  - [x] ビルド用コンテナイメージ(Artifact Registry)登録手順
-  - [x] キャッシュ/成果物/ソース転送用GCSバケット作成手順
-  - [x] サービスアカウント権限設定(署名鍵アクセス権限を除く)
-  - [x] WIF設定(ブランチ限定は行わない旨を明記。手動実行が任意ブランチを対象とするため)
-  - [x] GitHub Secrets/Variables設定一覧(Secret Manager関連を削除)
-  - [x] 「Native Build」の考え方・日常運用の使い方を追加
-  - [x] 動作確認手順・トラブルシューティングを更新(署名関連の項目を削除、debug特有の項目を追加)
+  - [x] ビルド用コンテナイメージ(Artifact Registry)登録手順(両ビルド共用である旨を明記)
+  - [x] キャッシュ/成果物/ソース転送用GCSバケット作成手順(共用)
+  - [x] サービスアカウント権限設定(署名鍵アクセス権限を除く、共用)
+  - [x] WIF設定
+  - [x] GitHub Secrets/Variables設定一覧(共通利用である旨を明記)
+  - [x] 両ワークフローの動作確認手順・使い分け(日常運用)を追加
+  - [x] トラブルシューティングを更新(applicationIdSuffix関連の項目を追加)
   - [x] 「将来の拡張性」節に `main`/EAS Build の言及を最小限にとどめて記載
 - [x] `docs/operations/cd-notifications.md` を更新
-  - [x] 対象Workflowの表を1ワークフローのみに更新
-  - [x] トラブルシューティング内の`main`限定という誤記を`develop`限定に修正
+  - [x] 対象Workflowの表を2ワークフローに更新
+  - [x] トラブルシューティング内のトリガー説明を実態に合わせて修正
 
-## フェーズ5: 品質チェックと修正
+## フェーズ6: 品質チェックと修正
 
 - [x] 追加・変更した YAML ファイルの構文検証(`python3 -c "import yaml; ..."`)
   - [x] `.github/workflows/android-cloud-build.yml`
+  - [x] `.github/workflows/android-dev-client-build.yml`
   - [x] `cloudbuild/android/cloudbuild.yaml`
+  - [x] `cloudbuild/android/cloudbuild-dev-client.yaml`
 - [x] 既存の `backend-ci.yml` / `mobile-ci.yml` に差分がないことを `git diff` で確認
+- [x] `mobile/app.json` の差分が「plugins追加」のみであることを `git diff` で確認(意図しないフォーマット崩れがないか)
 - [x] Markdown ドキュメントに `main`/EAS Build 関連の記述が(将来の拡張性節を除き)残っていないことを目視確認
 
-## フェーズ6: ドキュメント更新・コミット
+## フェーズ7: ドキュメント更新・コミット
 
 - [x] `CLAUDE.md` のディレクトリ構造表が新規ファイルと矛盾しないことを確認(`deploy-android.md` / `cd-notifications.md` は既に記載済みのため変更不要)
-- [x] 変更を追加コミットとしてpush(初版コミットを打ち消すのではなく、訂正の経緯が分かる形で積む)
+- [x] 変更を追加コミットとしてpush(過去のコミットを打ち消すのではなく、訂正の経緯が分かる形で積む)
 - [x] 実装後の振り返り(このファイルの下部に記録)
 
 ---
@@ -75,24 +89,30 @@
 ### 計画と実績の差分
 
 **計画と異なった点**:
-- **初版の設計を大きく訂正した**。当初「Expoのcloud buildは待ち時間がかかるので、今後本番リリース用にmainブランチにマージするときのみ利用することを考えています」という要求を「Google Cloud Buildをmainマージ時のみ使う」と読み違え、`main`限定・署名付きリリースビルドとして実装した。実際の要求は逆で、「EAS Build(Expoのクラウドビルド)をmain限定で使う」という意味であり、`feature/*`・`develop`は Google Cloud Build(署名不要のdebugビルド)を使うという内容だった。ユーザーからのフィードバックで訂正し、フェーズ3以降で作り直した
+- 本タスクは2度、要求の読み違いによる大きな手戻りが発生した
+  1. 「Expoのcloud buildをmainマージ時のみ利用する」という要求を「Google Cloud Buildをmainマージ時のみ使う」と読み違え、`main`限定・署名付きリリースビルドとして実装(フェーズ2で削除・作り直し)
+  2. その後「feature/developはCloud Buildで署名不要のdebugビルド」という要求を、develop・feature両方に一律適用してしまい、developのAPKが単体起動できない構成にしてしまった。実際には「developのAPKは日常的に単体で動かしたい」という要求があり、releaseビルドタイプ(debug鍵流用)が必要だった(フェーズ3で削除・作り直し)
+- 最終的には、ユーザーから提示された「develop=release / feature=debug、applicationIdSuffixで共存」という設計が姉妹プロジェクトの実際の構成(`android-cloud-build.yml`=release自動、`android-dev-client-build.yml`=debug手動)とほぼ一致することが分かり、姉妹プロジェクトの2ワークフロー構成にほぼそのまま戻る形で決着した
 
 **新たに必要になったタスク**:
-- ユーザーとの認識合わせ(AskUserQuestion)による要求の再確認
-- 誤って作成した`main`限定・署名付き設定一式の削除、および`requirements.md`/`design.md`の改訂
+- `applicationIdSuffix`によるアプリ共存の仕組み(`mobile/plugins/withAndroidApplicationIdSuffix.js`)は、初版のスコープには無かったが、ユーザーの「APK入れ替えが面倒」という実運用上の悩みに対する提案として追加した
+- Config Pluginの実装を検証するため、`mobile/`への依存関係インストールと`expo prebuild`の実行(当初のCI/CDインフラ整備というタスクの範囲を超えて、実際にモバイルアプリのビルド設定ファイルを生成・確認する作業)が必要になった
 
 **技術的理由でスキップしたタスク**:
-- なし(誤りは技術的理由ではなく要求の読み違えによるものであり、`tasklist.md`のスキップ許可条件には該当しないため、削除・作り直しという形で全タスクを完了させた)
+- なし。2回の誤りはいずれも要求の読み違いによるものであり、削除・作り直しという形で全タスクを完了させた
 
 ### 学んだこと
 
 **技術的な学び**:
-- Cloud Build の「Native Build」パターン(ネイティブビルドを1回行えば、以降はMetro接続のみでJS変更を確認できる)は、`assembleDebug`(署名不要)で実現でき、`feature/*`・`develop`のような日常的な動作確認用途には署名済みリリースビルドより大幅にシンプルな構成で済む
-- `workflow_dispatch`はGitHub Actionsの実行画面で対象ブランチ(`Use workflow from`)を選択できるため、「featureブランチを手動指定してビルド」という要求は追加のinput定義なしで標準機能だけで満たせる
+- Expo(Continuous Native Generation)で生成される`android/app/build.gradle`は、標準テンプレートの時点で`buildTypes.release`が`signingConfigs.debug`(自動生成されるdebug鍵)を使う設定になっている。そのため「JSを埋め込んだ単体起動可能なビルド」を得るために必ずしも専用の署名鍵管理(Secret Manager等)が必要なわけではなく、まず`assembleRelease`(debug鍵のまま)から始め、ストア提出が必要になった段階で実署名鍵に切り替える、という段階的な構成が取れる
+- Config Pluginで`build.gradle`のテキストを書き換える際、`signingConfigs { debug {...} }`のように同名のサブブロックが複数箇所に存在しうるため、単純な文字列検索/置換ではなく、対象ブロック(`buildTypes`)の範囲を中括弧の深さで特定してからその内部のみを操作する必要がある。これは実際に生成された`build.gradle`を確認して初めて気づけた
+- 「コードを読まずに姉妹プロジェクトの意図を要約して適用する」よりも、「実際に依存関係をインストールして手を動かし、生成物を目で確認する」方が、このような自然文の要求の解釈ミスを実装段階で検出できる(今回はビルド実行はできないが、`expo prebuild`だけは実際に動かして検証できた)
 
 **プロセス上の改善点**:
-- 自然文の要求(特に「〜の場合のみ利用する」のような条件節)は、主語(利用するのはCloud BuildかEAS Buildか)を取り違えるリスクがある。姉妹プロジェクトの実装から類推して補完する際は、类推した内容を要求文と改めて突き合わせ、曖昧な場合はAskUserQuestionで確認してから実装すべきだった(今回は実装後に判明し、手戻りが発生した)
+- 「AをBの場合のみ使う」「develop/feature/mainでそれぞれ何をする」のような複数の条件・分岐を含む要求は、実装前に表形式で復唱し、ユーザーに一度確認を取ってから着手すべきだった。今回は2度とも「妥当に見える解釈で先に実装してしまい、後から違いを指摘される」という順序になり、手戻りが発生した
+- 一方で、今回のように手戻りが発生した場合でも、削除→作り直しを明確に行い、`.steering/`の改訂履歴・振り返りに経緯を残すことで、後から見返した時に「なぜ今の構成になっているか」が追跡可能な状態を保てた
 
 ### 次回への改善提案
-- 「AをBの場合のみ使う」という条件文が出てきた場合、AとBそれぞれが何を指すか(特に複数のクラウドビルドサービスが登場する文脈)を実装前に明示的に復唱・確認する
-- `main`ブランチのビルド・デプロイ方式(EAS Build、将来のGoogle Play / Play Store自動デプロイ)を正式に整備する際は、`docs/operations/deploy-android.md`とは別のドキュメント(例: `docs/operations/deploy-android-release.md`等)として新規に作成すること。本書の「対象範囲」を書き換えて混在させないこと
+- ブランチ運用のような分岐の多い要求は、実装前に「ブランチ × ビルド方式 × トリガー × 成果物」の対応表を作ってユーザーに提示し、一度合意を得てから実装に着手する
+- `main`ブランチのビルド・デプロイ方式(EAS Build、将来のGoogle Play / Play Store自動デプロイ、実署名鍵の管理)を正式に整備する際は、`docs/operations/deploy-android.md`とは別のドキュメントとして新規に作成すること。本書の「対象範囲」を書き換えて混在させないこと
+- Config Plugin等、実際に生成物を確認しないと正しさを検証できない変更を行う場合は、可能な限り実際に依存関係をインストールしてビルド設定を生成し、目視確認してからコミットすること(今回のように、思い込みでの実装は事故のもとになる)

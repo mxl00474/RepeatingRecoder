@@ -1,0 +1,89 @@
+# Android 開発ビルド(dev client, debugバリアント) (Cloud Build)
+# GitHub Actionsから `gcloud builds submit --config=cloudbuild/android/cloudbuild-dev-client.yaml` で
+# 呼び出す想定。`feature/*` ブランチを対象に、常に手動実行(workflow_dispatchでブランチを指定)で使う。
+#
+# 「Native Build」の考え方: このAPKを一度端末にインストールしておけば(=OTAインストールの箱)、
+# ネイティブ依存に変更が無い限り、以降は `npm run dev:client` でMetroに接続するだけでJS側の
+# 変更を都度確認できる。JS埋め込みビルド(cloudbuild.yaml)と異なり単体では起動しない(Metro接続が必須)。
+#
+# 署名は Android Gradle Plugin が自動生成する debug.keystore で行われる(標準のdebugビルドタイプの
+# デフォルト動作そのまま)。applicationId には `mobile/plugins/withAndroidApplicationIdSuffix.js` により
+# ".dev" サフィックスが付与され、developブランチ用ビルド(cloudbuild.yaml, ".develop"サフィックス)と
+# 同一端末に共存インストールできる。
+#
+# 詳細: docs/operations/deploy-android.md
+timeout: 3600s # 60分(org.gradle.parallel=falseに変更し所要時間が未知数のため、実績が取れるまで余裕を持たせる)
+
+options:
+  machineType: E2_HIGHCPU_8
+  diskSizeGb: 200
+  logging: CLOUD_LOGGING_ONLY
+
+substitutions:
+  _CACHE_BUCKET: repeatingrecorder-build-android-cache
+  _ARTIFACT_BUCKET: repeatingrecorder-build-android-artifacts
+  # _BUILDER_IMAGE は呼び出し側(GitHub Actions)から必ず渡すこと
+
+steps:
+  # Gradle/npmキャッシュをGCSから復元(リリースビルドと共有。無ければスキップして続行)
+  - id: restore-cache
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        mkdir -p /workspace/.gradle-cache /workspace/.npm-cache
+        gsutil cp gs://${_CACHE_BUCKET}/gradle-cache.tar.gz /tmp/gradle-cache.tar.gz \
+          && tar xzf /tmp/gradle-cache.tar.gz -C /workspace/.gradle-cache \
+          || echo "no gradle cache yet, skipping restore"
+        gsutil cp gs://${_CACHE_BUCKET}/npm-cache.tar.gz /tmp/npm-cache.tar.gz \
+          && tar xzf /tmp/npm-cache.tar.gz -C /workspace/.npm-cache \
+          || echo "no npm cache yet, skipping restore"
+
+  - id: install-deps
+    name: ${_BUILDER_IMAGE}
+    dir: mobile
+    entrypoint: bash
+    args:
+      - -c
+      - npm ci --cache /workspace/.npm-cache
+
+  - id: prebuild
+    name: ${_BUILDER_IMAGE}
+    dir: mobile
+    entrypoint: bash
+    args:
+      - -c
+      - npx expo prebuild --platform android --clean
+
+  - id: build
+    name: ${_BUILDER_IMAGE}
+    dir: mobile/android
+    entrypoint: bash
+    env:
+      - GRADLE_USER_HOME=/workspace/.gradle-cache
+    args:
+      - -c
+      - ./gradlew assembleDebug
+
+  # 更新後のキャッシュをGCSへ保存(ここまで到達 = ビルド成功)
+  - id: save-cache
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        tar czf /tmp/gradle-cache.tar.gz -C /workspace/.gradle-cache .
+        gsutil cp /tmp/gradle-cache.tar.gz gs://${_CACHE_BUCKET}/gradle-cache.tar.gz
+        tar czf /tmp/npm-cache.tar.gz -C /workspace/.npm-cache .
+        gsutil cp /tmp/npm-cache.tar.gz gs://${_CACHE_BUCKET}/npm-cache.tar.gz
+
+  - id: upload-artifacts
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        gsutil -m cp \
+          mobile/android/app/build/outputs/apk/debug/*.apk \
+          gs://${_ARTIFACT_BUCKET}/${BUILD_ID}/

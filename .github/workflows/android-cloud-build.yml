@@ -1,16 +1,12 @@
 name: Android Native Build (Cloud Build)
 
-# feature/develop ブランチの動作確認用ビルド。
-# 署名は行わない(assembleDebugのみ)。Google Cloud Build上でAndroidネイティブビルドを実行し、
-# 生成したAPKをGitHub Actionsのアーティファクトとしてダウンロードできるようにする。
-# 一度このAPKを端末にインストールしておけば、ネイティブ依存に変更が無い限り、
-# 以降は `npm run dev:client` でMetroに接続するだけでJS側の変更を確認できる
-# (詳細: docs/operations/deploy-android.md「Native Buildの考え方」)。
+# develop ブランチの動作確認用ビルド。
+# JSバンドルを埋め込んだ release ビルドタイプ(Metro不要・APK単体で起動可能)を、
+# Google Cloud Build上で実行する。署名は Android Gradle Plugin が自動生成する debug.keystore を
+# 流用しており(mobile/android/app/build.gradle のデフォルト設定)、Secret Manager等の鍵管理は不要。
 #
-# トリガー:
-#   - develop ブランチへのマージ(push)時に mobile/** の変更があれば自動実行
-#   - workflow_dispatch(手動実行)。実行時に任意のブランチ(feature/* 等)を指定できる
-#     (GitHub Actionsの「Run workflow」画面の Use workflow from でブランチを選択する)
+# トリガー: develop ブランチへのマージ(push)時に mobile/** の変更があれば自動実行。
+# feature ブランチでの動作確認は android-dev-client-build.yml(手動実行)を使う。
 #
 # 本番リリース(main ブランチ)のビルド方式は別途検討中のため、本ワークフローの対象外。
 on:
@@ -42,13 +38,7 @@ jobs:
 
       - uses: google-github-actions/setup-gcloud@v2
 
-      - name: Determine artifact name
-        id: artifact_name
-        run: |
-          SAFE_REF=$(echo "${{ github.ref_name }}" | tr '/' '-')
-          echo "value=android-build-${SAFE_REF}-${{ github.run_number }}" >> "$GITHUB_OUTPUT"
-
-      - name: Submit Cloud Build (Android native build)
+      - name: Submit Cloud Build (Android release build)
         id: submit
         run: |
           BUILD_ID=$(gcloud builds submit . \
@@ -83,7 +73,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ steps.artifact_name.outputs.value }}
+          name: android-build-${{ github.run_number }}
           path: cloud-build-artifacts/*.apk
           retention-days: 14
 

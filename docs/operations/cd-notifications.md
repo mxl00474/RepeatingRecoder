@@ -19,7 +19,8 @@ GitHub Actionsの各種ビルドWorkflowが完了した際に、Slackへ成功/�
 
 | Workflowファイル | 内容 | 通知内で使う名前 |
 |---|---|---|
-| `.github/workflows/android-cloud-build.yml` | Cloud Build上でのAndroidネイティブビルド(debug APK)。`develop`ブランチへのマージ時に自動実行、または`feature/*`等を指定した手動実行 | Android Native Build (Cloud Build) |
+| `.github/workflows/android-cloud-build.yml` | Cloud Build上でのAndroidネイティブビルド(release、APK単体で起動可能)。`develop`ブランチへのマージ時に自動実行 | Android Native Build (Cloud Build) |
+| `.github/workflows/android-dev-client-build.yml` | Cloud Build上でのAndroid開発ビルド(debug、Metro接続前提)。`feature/*`等を指定した手動実行のみ | Android Dev Client Build (Cloud Build) |
 
 > `backend-ci.yml` / `mobile-ci.yml`（PRごとのLint/Type Check/Test）は対象外です。バックエンドはMVPスコープ外のため、Cloud Runデプロイの通知は現時点で存在しません（`docs/design/architecture.md`参照）。`main`ブランチ(本番リリース)のビルド・デプロイ方式は未確定のため、そちらの通知は別途決定次第整備します（`docs/operations/deploy-android.md`「将来の拡張性」参照）。
 
@@ -97,7 +98,7 @@ curl -s -X POST -H 'Content-type: application/json' \
 | 症状 | 原因 | 対処 |
 |------|------|------|
 | 通知が来ない | `SLACK_WEBHOOK_URL` が未設定 | GitHub Secretsに登録済みか確認する（`Settings` → `Secrets and variables` → `Actions`） |
-| 通知が来ない | Workflow自体がトリガーされていない | Actionsタブで該当Workflowの実行履歴を確認する。`android-cloud-build.yml`は`develop`ブランチへの`mobile/**`変更マージ、または手動実行（任意のブランチを指定可能）時のみ動く点に注意 |
+| 通知が来ない | Workflow自体がトリガーされていない | Actionsタブで該当Workflowの実行履歴を確認する。`android-cloud-build.yml`は`develop`ブランチへの`mobile/**`変更マージ、または手動実行時のみ動く。`android-dev-client-build.yml`は常に手動実行（対象の`feature/*`ブランチを指定）のみで、pushでは動かない点に注意 |
 | Actions画面で`Notify Slack`ステップが赤くなる（他は成功） | Webhook URLが無効・削除済み、またはネットワークエラー | `continue-on-error: true`によりジョブ全体の結果には影響しないが、Slack側でWebhook URLを再発行し、Secretsを更新する |
 | 通知は来るが本文が空・崩れている | JSONの特殊文字エスケープ漏れ | `--data`に渡す文字列に動的な外部入力（PRタイトル等）を直接埋め込んでいないか確認する |
 

@@ -1,47 +1,66 @@
 # Android ネイティブビルド環境 構築手順書 (Cloud Build)
 
 > 本書は、姉妹プロジェクト([mxl00474/VoiceTranscript](https://github.com/mxl00474/VoiceTranscript))で実績のある
-> Google Cloud Build を用いた Android ネイティブビルド(dev client / debug APK 生成)の仕組みを、
-> 本プロジェクト向けにゼロから構築する手順をまとめたものです。
+> Google Cloud Build を用いた Android ネイティブビルドの仕組みを、本プロジェクト向けにゼロから構築する手順を
+> まとめたものです。
 
 ## 概要
 
 | 項目 | 内容 |
 |------|------|
-| 目的 | `feature/*` / `develop` ブランチの動作確認用に、Androidネイティブビルド(debug APK)をCloud Build上で実行する |
-| 対象範囲 | **`feature/*` ブランチ(手動実行)と `develop` ブランチ(自動実行)のみ**。`main`(本番リリース)ブランチのビルド方式は本書の対象外で、別途検討する |
-| ビルド種別 | **署名不要のdebugビルドのみ**(`assembleDebug`)。ストア提出用の署名済みビルド(AAB)は生成しない |
+| 目的 | `develop` / `feature/*` ブランチの動作確認用に、Androidネイティブビルドを Cloud Build 上で実行する |
+| 対象範囲 | **`develop` ブランチ(自動)と `feature/*` ブランチ(手動)のみ**。`main`(本番リリース)ブランチのビルド方式は本書の対象外で、別途検討する |
 | 課金方針 | ビルド実行時間(vCPU分)のみの従量課金。VMやディスクを常設しない |
-| トリガー | `develop` ブランチへのpush(マージ)時、`mobile/**` に変更があれば自動実行。または `workflow_dispatch`(手動実行、任意のブランチを指定可能) |
-| 成果物 | debug APK(実機での動作確認用)をGitHub Actionsのアーティファクトとしてダウンロード可能にする |
-| ワークフローファイル | `.github/workflows/android-cloud-build.yml` |
+| ワークフロー | 2本に分かれている(下記「ビルドの使い分け」参照) |
 
-### 「Native Build」の考え方
+### ビルドの使い分け
 
-一度このワークフローでビルドしたAPKを端末にインストールしておけば、ネイティブ依存(ネイティブモジュールの追加、`app.json`のネイティブ設定変更等)に変更が無い限り、以降は `npm run dev:client` でMetroに接続するだけでJS側の変更を都度確認できる。Cloud Buildを毎回実行する必要はない。ネイティブ依存を変更した場合のみ、このワークフローを再実行して新しいAPKを作り直す(姉妹プロジェクトの`android-dev-client-build.yml`と同じ考え方)。
+| | `develop`(自動) | `feature/*`(手動) |
+|---|---|---|
+| ワークフローファイル | `.github/workflows/android-cloud-build.yml` | `.github/workflows/android-dev-client-build.yml` |
+| Cloud Build設定 | `cloudbuild/android/cloudbuild.yaml` | `cloudbuild/android/cloudbuild-dev-client.yaml` |
+| トリガー | `develop`へのpush(`mobile/**`変更時)で自動実行 | `workflow_dispatch`で対象ブランチを指定して手動実行 |
+| ビルドタイプ | `assembleRelease`(JSバンドルを埋め込み) | `assembleDebug`(Metro接続が前提) |
+| 起動方法 | APK単体でそのまま起動する(Metro不要) | インストール後 `npm run dev:client` でMetroに接続して初めて起動する |
+| 用途 | developの日常的な稼働確認(APKを入れてそのまま使う) | 「OTAインストールの箱」。一度入れておけば、ネイティブ依存を変更しない限り以降はMetro経由でJS変更を都度確認でき、再ビルド不要 |
+| 署名 | Android Gradle Pluginが自動生成する`debug.keystore`を流用(下記「署名について」参照) | 同上(debugビルドタイプの標準動作) |
+| applicationId | ベースの`android.package`に **`.develop`** サフィックスが付く | ベースの`android.package`に **`.dev`** サフィックスが付く |
 
-### 全体アーキテクチャ
+`develop`用と`feature/*`用は**別アプリとして同一端末に共存インストール**できる(下記「applicationIdSuffixによる共存」参照)。毎回APKを入れ替える必要がない。
 
-```mermaid
-sequenceDiagram
-    participant Dev as 開発者
-    participant GHA as GitHub Actions<br/>(ubuntu-latest)
-    participant CB as Cloud Build<br/>(ビルド専用コンテナ、実行時のみ起動)
-    participant GCS as GCS<br/>(キャッシュ/成果物)
-    participant Artifact as Actions Artifact
+### 署名について
 
-    Dev->>GHA: feature/*ブランチをworkflow_dispatchで手動指定 / developへマージ
-    GHA->>CB: gcloud builds submit --config=cloudbuild/android/cloudbuild.yaml
-    CB->>GCS: Gradle/npmキャッシュを復元
-    CB->>CB: expo prebuild + ./gradlew assembleDebug
-    CB->>GCS: 更新後キャッシュとAPKを保存
-    CB-->>GHA: ビルド完了(成功/失敗)
-    GHA->>GCS: 成果物(APK)をダウンロード
-    GHA->>Artifact: APKをアップロード
-    Dev->>Artifact: Actions実行結果画面からダウンロードし、端末にインストール
+`assembleRelease`(develop用ビルド)は、通常はストア提出用に専用の署名鍵(keystore)を用意するが、本プロジェクトの`develop`ビルドは**あくまで内部の動作確認用**であり、ストアには提出しない。Expo(`npx expo prebuild`)が生成する`mobile/android/app/build.gradle`は、`release`ビルドタイプのデフォルト設定として
+
+```groovy
+buildTypes {
+    release {
+        signingConfig signingConfigs.debug
+        ...
+    }
+}
 ```
 
-Cloud Buildはビルド実行中のみリソースを確保するサーバーレスモデルのため、VMのように「停止し忘れる」「ディスクだけ残る」という事故が構造的に起こらない。無料枠(1日あたり一定のビルド分数)を超えた分のみ従量課金される。
+のように、**標準で debug 用の鍵(`debug.keystore`、Expo prebuild時に自動生成される)を使う設定になっている**。本プロジェクトはこのデフォルトをそのまま利用し、Secret Manager等での署名鍵管理は行わない(この構成は実際に`npx expo prebuild`を実行し生成される`build.gradle`で確認済み)。
+
+> ⚠️ この署名方式は**ストア提出には使えない**(Play Storeはdebug鍵で署名されたアプリを受け付けない)。`main`(本番リリース)ブランチのビルド方式が確定した際に、ストア提出用の実署名鍵を別途用意する。
+
+### applicationIdSuffixによる共存
+
+`mobile/plugins/withAndroidApplicationIdSuffix.js`(Expo Config Plugin)が、`npx expo prebuild`のたびに`android/app/build.gradle`の`buildTypes`ブロックへ以下を自動的に注入する:
+
+| buildType | 付与されるsuffix |
+|---|---|
+| `debug` | `.dev` |
+| `release` | `.develop` |
+
+例えば`android.package`が`com.example.repeatingrecorder`の場合、実際のapplicationIdは以下のようになる:
+
+- `feature/*`ビルド(debug): `com.example.repeatingrecorder.dev`
+- `develop`ビルド(release): `com.example.repeatingrecorder.develop`
+- 将来の本番ビルド(main、未確定): サフィックス無しの`com.example.repeatingrecorder`を想定
+
+この設定は既にリポジトリに実装済みで、追加の手動作業は不要(`mobile/app.json`の`plugins`に登録済み)。
 
 ---
 
@@ -80,13 +99,13 @@ gcloud services enable \
   iam.googleapis.com
 ```
 
-> 📌 署名済みビルドを生成しないため、`secretmanager.googleapis.com`(Secret Manager)は本手順書では有効化不要。
+> 📌 いずれのビルドも署名鍵管理を行わないため、`secretmanager.googleapis.com`(Secret Manager)は本手順書では有効化不要。
 
 ---
 
 ## 手順2: Androidビルド用コンテナイメージの作成
 
-JDK17・Android SDK・Node.jsを含むビルド用イメージを Artifact Registry に登録する。定義は`cloudbuild/android/Dockerfile`。
+JDK17・Android SDK・Node.jsを含むビルド用イメージを Artifact Registry に登録する。定義は`cloudbuild/android/Dockerfile`。`develop`用・`feature/*`用の両ビルドで共用する。
 
 ```bash
 PROJECT_ID=repeatingrecorder-build
@@ -109,6 +128,8 @@ gcloud builds submit cloudbuild/android \
 ---
 
 ## 手順3: キャッシュ・成果物・ソース転送用GCSバケットの作成
+
+`develop`用・`feature/*`用の両ビルドで共用する。
 
 ```bash
 PROJECT_ID=repeatingrecorder-build
@@ -154,6 +175,8 @@ gcloud storage buckets update gs://repeatingrecorder-build-android-artifacts \
 ---
 
 ## 手順4: サービスアカウント権限の設定
+
+`develop`用・`feature/*`用の両ワークフローで同じサービスアカウントを共用する。
 
 ### Cloud Buildの実行用サービスアカウント(新規作成)
 
@@ -241,7 +264,7 @@ gcloud iam service-accounts add-iam-policy-binding \
 
 ## 手順5: Workload Identity Federationの設定
 
-`gha-android-builder`を鍵ファイルなしでGitHub Actionsから名乗れるようにする。
+`gha-android-builder`を鍵ファイルなしでGitHub Actionsから名乗れるようにする。`develop`用・`feature/*`用の両ワークフローで共用する。
 
 ```bash
 PROJECT_ID=repeatingrecorder-build
@@ -266,13 +289,13 @@ gcloud iam service-accounts add-iam-policy-binding \
   --member="principalSet://iam.googleapis.com/projects/${PROJECT_NUMBER}/locations/global/workloadIdentityPools/github-pool/attribute.repository/mxl00474/RepeatingRecoder"
 ```
 
-> 📌 本ワークフローは `feature/*` (任意ブランチ)からの手動実行を許可する運用のため、`main` の場合(`docs/operations/deploy-android.md` 対象外・別途検討)と異なり、WIF側でブランチを限定する設定は行わない(リポジトリ単位の制限のみで十分と判断)。
+> 📌 `feature/*`ブランチからの手動実行を許可する運用のため、`main`(将来別方式で構築予定)の場合と異なり、WIF側でブランチを限定する設定は行わない(リポジトリ単位の制限のみで十分と判断)。
 
 ---
 
 ## 手順6: GitHub Actions Secrets/Variablesの設定
 
-`Settings > Secrets and variables > Actions`で設定する。
+`Settings > Secrets and variables > Actions`で設定する。`develop`用・`feature/*`用の両ワークフローで共通の値を使う。
 
 | 種別 | 名前 | 値 |
 |------|------|-----|
@@ -291,18 +314,19 @@ gcloud iam service-accounts add-iam-policy-binding \
 
 ## 手順7: ワークフローの確認
 
-`.github/workflows/android-cloud-build.yml`(実装済み)。ワークフローファイル自体は変更不要だが、実行前に手順1〜6の設定が漏れなく反映されているかをここで確認する。
+`.github/workflows/android-cloud-build.yml`(develop用・release)と`.github/workflows/android-dev-client-build.yml`(feature用・debug、実装済み)。ワークフローファイル自体は変更不要だが、実行前に手順1〜6の設定が漏れなく反映されているかをここで確認する。
 
 ### トリガー条件
 
-| きっかけ | 条件 |
-|------|------|
-| `develop`ブランチへのpush(マージ含む) | `mobile/**`配下に変更がある場合のみ自動実行 |
-| 手動実行(`workflow_dispatch`) | `Actions`タブ → `Android Native Build (Cloud Build)` → `Run workflow` → `Use workflow from` で対象の`feature/*`ブランチ等を選択して実行 |
+| ワークフロー | きっかけ | 条件 |
+|------|------|------|
+| `android-cloud-build.yml`(develop・release) | `develop`ブランチへのpush(マージ含む) | `mobile/**`配下に変更がある場合のみ自動実行 |
+| `android-cloud-build.yml`(develop・release) | 手動実行 | `Actions`タブ → `Android Native Build (Cloud Build)` → `Run workflow` |
+| `android-dev-client-build.yml`(feature・debug) | 手動実行のみ | `Actions`タブ → `Android Dev Client Build (Cloud Build)` → `Run workflow` → `Use workflow from` で対象の`feature/*`ブランチ等を選択して実行 |
 
 ### 実行前チェックリスト(手順1〜6が反映されているか)
 
-ワークフロー内の`${{ secrets.* }}` / `${{ vars.* }}`は、`Settings > Secrets and variables > Actions`に以下がすべて登録されていないと解決できずジョブが失敗する。
+ワークフロー内の`${{ secrets.* }}` / `${{ vars.* }}`は、`Settings > Secrets and variables > Actions`に以下がすべて登録されていないと解決できずジョブが失敗する(両ワークフローで共通)。
 
 | ワークフロー内の参照 | 種別 | 設定元 |
 |------|------|------|
@@ -323,9 +347,9 @@ gcloud iam service-accounts add-iam-policy-binding \
 | 1 | `actions/checkout@v4` | リポジトリを取得。`cloudbuild/android/`配下の設定ファイルと`mobile/`のソースをCloud Buildへの送信対象に含める |
 | 2 | `google-github-actions/auth@v2` | Workload Identity Federation経由で`gha-android-builder`サービスアカウントとしてGCPに認証(長期鍵ファイルなし) |
 | 3 | `google-github-actions/setup-gcloud@v2` | 以降のステップで`gcloud`/`gsutil`コマンドを使えるようにする |
-| 4 | `Determine artifact name` | ブランチ名を含んだアーティファクト名(`android-build-<ブランチ名>-<実行番号>`)を組み立てる。複数の`feature/*`ブランチから実行した際に成果物を区別しやすくする |
+| 4 | (feature用のみ)`Determine artifact name` | ブランチ名を含んだアーティファクト名(`android-dev-client-<ブランチ名>-<実行番号>`)を組み立てる。複数の`feature/*`ブランチから実行した際に成果物を区別しやすくする |
 | 5 | `Submit Cloud Build` | `gcloud builds submit --async`でビルドを起動しログをストリーミング、完了後`gcloud builds describe`で成否判定(`SUCCESS`以外は`exit 1`) |
-| 6 | `Download build artifacts from GCS` | ビルド成功後、`cloudbuild.yaml`の`upload-artifacts`ステップがGCSに置いたAPKを`gsutil cp`でGitHub Actionsのランナーへダウンロードする |
+| 6 | `Download build artifacts from GCS` | ビルド成功後、`cloudbuild.yaml`/`cloudbuild-dev-client.yaml`の`upload-artifacts`ステップがGCSに置いたAPKを`gsutil cp`でGitHub Actionsのランナーへダウンロードする |
 | 7 | `actions/upload-artifact@v4` | ダウンロードしたAPKをGitHub Actions Artifactとして保存(`retention-days: 14`) |
 | 8 | `Notify Slack` | `docs/operations/cd-notifications.md`参照 |
 
@@ -333,30 +357,32 @@ gcloud iam service-accounts add-iam-policy-binding \
 
 - **リアルタイムのビルドログ**: GitHub Actionsの実行画面(`Submit Cloud Build`ステップのログにストリーミング表示される)
 - **過去のビルド履歴**: GCP Console → Cloud Build → 履歴(`https://console.cloud.google.com/cloud-build/builds`)。ビルドIDで検索・再確認できる
-- **成果物(APK)**: GitHub Actionsの実行結果画面下部の`Artifacts`セクション(`android-build-<ブランチ名>-<実行番号>`)
+- **成果物(APK)**: GitHub Actionsの実行結果画面下部の`Artifacts`セクション(`android-build-<実行番号>` / `android-dev-client-<ブランチ名>-<実行番号>`)
 
 ---
 
 ## 動作確認手順
 
 1. `mobile/app.json`の`expo.android.package`が設定済みであることを確認する(前提条件参照)
-2. `Actions`タブから`Android Native Build (Cloud Build)`ワークフローを`workflow_dispatch`で手動実行する(対象ブランチとして任意の`feature/*`ブランチ、または`develop`を選択できる)
+2. `Actions`タブから`Android Native Build (Cloud Build)`ワークフローを`workflow_dispatch`で手動実行する
 3. `gcloud builds submit`のログがGitHub Actionsのジョブログにストリーミングされることを確認する(Cloud Build ConsoleでもビルドID単位で確認可能)
 4. ビルド成功後、`Artifacts`にAPKがアップロードされることを確認する
 5. 2回目以降の実行で、`restore-cache`ステップのログに`no gradle cache yet`が出ず、キャッシュが復元されていることを確認する
-6. ダウンロードしたAPKを実機/エミュレータにインストールし、正常に起動することを確認する(起動後、JS側の動作確認をしたい場合は`npm run dev:client`でMetroに接続する)
+6. ダウンロードしたAPKを実機/エミュレータにインストールし、**Metroを起動しなくてもそのまま正常に起動する**ことを確認する
 7. `mobile/**`を変更したコミットを`develop`にマージし、自動実行されることを確認する
+8. `Actions`タブから`Android Dev Client Build (Cloud Build)`ワークフローを`workflow_dispatch`で手動実行し、`Use workflow from`で任意の`feature/*`ブランチを選択して実行する
+9. ダウンロードしたAPKをインストールし、`npm run dev:client`でMetroに接続して初めて起動することを確認する(Metro未接続では赤い画面になるのが正常な挙動)
+10. develop用・feature用の両APKを同一端末に同時にインストールできる(applicationIdSuffixにより別アプリとして扱われる)ことを確認する
 
 ---
 
 ## 使い方(日常運用)
 
-1. **featureブランチでの動作確認**: `Actions`タブ → `Android Native Build (Cloud Build)` → `Run workflow` → 対象の`feature/*`ブランチを選択して実行する
-2. **developへのマージ後の動作確認**: 特に操作不要。`mobile/**`に変更を含むマージで自動実行される
-3. 完了後、`Artifacts`からAPKをダウンロードし、Android端末にインストールする
-   - PCでダウンロードしたzipを展開し、USBケーブル経由で`adb install app-debug.apk`する
-   - スマホのブラウザでGitHub Actionsの実行結果ページを開き、ログインした状態でzipをダウンロード→スマホの ファイル管理アプリで展開→APKをタップしてインストール
-4. インストール後、JS側の変更を素早く確認したい場合は`npm run dev:client`でMetroを起動しQRコード/USB接続する(ネイティブ依存を変更していない限り、この時点で再度Cloud Buildを実行する必要はない)
+- **developの日常的な稼働確認**: 特に操作不要。`mobile/**`に変更を含むマージで自動的にAPKがビルドされる。`Artifacts`からダウンロードしてインストールし、そのまま日常的に使う(Metro不要)
+- **featureブランチでの動作確認**: `Actions`タブ → `Android Dev Client Build (Cloud Build)` → `Run workflow` → 対象の`feature/*`ブランチを選択して実行する。一度インストールすれば、ネイティブ依存を変更しない限り`npm run dev:client`でMetroに接続するだけで以降のJS変更を確認できる(再ビルド不要)
+- APKのインストール方法(いずれも):
+  - PCでダウンロードしたzipを展開し、USBケーブル経由で`adb install <ファイル名>.apk`する
+  - スマホのブラウザでGitHub Actionsの実行結果ページを開き、ログインした状態でzipをダウンロード→スマホの ファイル管理アプリで展開→APKをタップしてインストール
 
 ---
 
@@ -369,7 +395,7 @@ Cloud Buildはビルド実行中のみリソースを確保するサーバーレ
 ### キャッシュ・成果物バケットのコスト管理
 
 - 成果物バケットには手順3でライフサイクルルール(14日で自動削除)を設定済み
-- キャッシュバケット(`gradle-cache.tar.gz` / `npm-cache.tar.gz`)は常に最新版で上書きされるため容量は増え続けない
+- キャッシュバケット(`gradle-cache.tar.gz` / `npm-cache.tar.gz`)は`develop`用・`feature/*`用のビルドで共有し、常に最新版で上書きされるため容量は増え続けない
 
 ---
 
@@ -377,7 +403,8 @@ Cloud Buildはビルド実行中のみリソースを確保するサーバーレ
 
 - **鍵ファイルレス認証**: Workload Identity Federationを使用し、長期有効なJSON鍵ファイルをGitHub Secretsに保存しない
 - **サービスアカウント権限の最小化**: `cloud-build-android`(ビルド実行用)と`gha-android-builder`(GitHub Actionsからの呼び出し用)を分離し、それぞれ必要最小限のロールのみ付与する
-- **署名鍵を扱わない**: 本ワークフローは`assembleDebug`のみを実行し、ストア提出用の署名済みビルドは生成しない。署名鍵の管理(Secret Manager登録・IAM権限)自体が不要なため、この観点での攻撃対象領域が構造的に存在しない
+- **debug鍵での署名は内部テスト専用**: `develop`用のreleaseビルドも含め、いずれもdebug鍵で署名されるためPlay Storeには提出できない。ストア提出用の実署名鍵の管理は`main`のビルド方式確定時に別途設計する(誤って内部テスト用ビルドをストアに提出してしまうリスクは、署名の非互換によって構造的に防がれる)
+- **applicationIdSuffixによるアプリの分離**: `develop`用(`.develop`)・`feature/*`用(`.dev`)は別のapplicationIdを持つため、誤って互いを上書きインストールすることがない
 - **Slack Webhook URL の秘匿**: GitHub Secrets(`SLACK_WEBHOOK_URL`)にのみ保存し、コードやドキュメントにハードコードしない
 
 ---
@@ -393,11 +420,13 @@ Cloud Buildはビルド実行中のみリソースを確保するサーバーレ
 | `restore-cache`/`save-cache`が失敗する | `cloud-build-android`にキャッシュバケットへの`roles/storage.objectAdmin`が付与されているか確認 |
 | `FAILED_PRECONDITION: ... due to quota restrictions, Cloud Build cannot run builds of this machine type in this region` | `E2_HIGHCPU_32`等の上位マシンタイプはプロジェクト/リージョンにquotaが無いと使えない。GCP Console → IAM と管理 → 割り当て(Quotas)でCloud Build APIのマシンタイプ別quotaを確認し、引き上げ申請するか、`E2_HIGHCPU_8`(quota申請不要な標準サイズ)に留める |
 | `develop`へマージしたのに`android-cloud-build.yml`が起動しない | `mobile/**`配下に変更が含まれているか確認する(`paths`フィルタで絞り込んでいるため、`mobile/`以外だけの変更では起動しない)。手動確認したい場合は`workflow_dispatch`で実行する |
-| インストールしたAPKを起動すると赤い画面(`Unable to load script`等)になる | debugビルドはMetro経由でJSを読み込む構成のため、`npm run dev:client`でMetroを起動して端末と接続していない状態では正常な画面が表示されない。これは既知の挙動であり不具合ではない(「Native Buildの考え方」参照) |
+| developビルド(release)のAPKをインストールしても起動しない・クラッシュする | `main`向けのdebug鍵署名は問題の原因になりにくいが、`mobile/android/app/build.gradle`が想定通り生成されているか(`buildTypes.release`に`applicationIdSuffix ".develop"`が入っているか)を`cloudbuild.yaml`の`prebuild`ステップ後のログで確認する。想定外のエラーの場合はCloud Build/Android側のスタックトレースを確認する |
+| feature用ビルド(debug)のAPKを起動すると赤い画面(`Unable to load script`等)になる | debugビルドはMetro経由でJSを読み込む構成のため、`npm run dev:client`でMetroを起動して端末と接続していない状態では正常な画面が表示されない。これは既知の挙動であり不具合ではない |
+| develop用・feature用のAPKを両方インストールしようとすると片方が上書き/失敗する | `mobile/plugins/withAndroidApplicationIdSuffix.js`が有効か(`mobile/app.json`の`plugins`に登録されているか)を確認する。`npx expo prebuild --clean`を実行し、`android/app/build.gradle`の`buildTypes`に`applicationIdSuffix`が入っているか確認する |
 | 明示的なエラーメッセージが出ないまま`Cloud Build finished with status INTERNAL_ERROR`になる | `gcloud logging read 'resource.type="build" AND resource.labels.build_id="<BUILD_ID>"' --project=<PROJECT_ID> --format=json`でCloud Logging側を確認する。React NativeのNew Architecture(Fabric)は複数モジュールのCMakeネイティブビルドが同時実行されるタイミングでハングする事象が姉妹プロジェクトで報告されている。再発する場合は`org.gradle.parallel=false`をConfig Plugin経由で設定することを検討する |
 
 ---
 
 ## 将来の拡張性(本書の対象外)
 
-- **`main`ブランチ(本番リリース)のビルド・デプロイ方式**: ストア提出用の署名済みビルド生成、および将来のGoogle Play / Play Storeへの自動デプロイの方式は未確定。決定次第、本書とは別のドキュメント(例: `docs/operations/release-checklist.md`等)として整備する
+- **`main`ブランチ(本番リリース)のビルド・デプロイ方式**: ストア提出用の実署名鍵によるビルド生成、および将来のGoogle Play / Play Storeへの自動デプロイの方式は未確定。決定次第、本書とは別のドキュメントとして整備する
