@@ -448,7 +448,8 @@ Cloud Buildはビルド実行中のみリソースを確保するサーバーレ
 | feature用ビルド(debug)のAPKを起動すると赤い画面(`Unable to load script`等)になる | debugビルドはMetro経由でJSを読み込む構成のため、`npm run dev:client`でMetroを起動して端末と接続していない状態では正常な画面が表示されない。これは既知の挙動であり不具合ではない |
 | develop用・feature用のAPKを両方インストールしようとすると片方が上書き/失敗する | `mobile/plugins/withAndroidApplicationIdSuffix.js`が有効か(`mobile/app.json`の`plugins`に登録されているか)を確認する。`npx expo prebuild --clean`を実行し、`android/app/build.gradle`の`buildTypes`に`applicationIdSuffix`が入っているか確認する |
 | ホーム画面の2つのアプリのアイコン下の表示名が同じ(`Repeating Recorder`のまま)になっている | 同上の確認に加え、`android/app/build.gradle`の`buildTypes.debug`/`buildTypes.release`それぞれに`resValue "string", "app_name", ...`が入っているか確認する。古いビルドのAPKが端末にキャッシュされている場合は一度アンインストールしてから最新のAPKを入れ直す |
-| 明示的なエラーメッセージが出ないまま`Cloud Build finished with status INTERNAL_ERROR`になる | `gcloud logging read 'resource.type="build" AND resource.labels.build_id="<BUILD_ID>"' --project=<PROJECT_ID> --format=json`でCloud Logging側を確認する。React NativeのNew Architecture(Fabric)は複数モジュールのCMakeネイティブビルドが同時実行されるタイミングでハングする事象が姉妹プロジェクトで報告されている。再発する場合は`org.gradle.parallel=false`をConfig Plugin経由で設定することを検討する |
+| 明示的なエラーメッセージが出ないまま`Cloud Build finished with status INTERNAL_ERROR`になる | `gcloud logging read 'resource.type="build" AND resource.labels.build_id="<BUILD_ID>"' --project=<PROJECT_ID> --format=json`でCloud Logging側を確認する。React NativeのNew Architecture(Fabric)は複数モジュールのCMakeネイティブビルドが同時実行されるタイミングでハングする事象が姉妹プロジェクトで報告されている。`mobile/plugins/withGradleParallelDisabled.js`で`org.gradle.parallel=false`を設定済みのため通常は発生しないはずだが、再発する場合はCloud Build上の実際のマシンリソース(メモリ/ディスク)使用状況もあわせて確認する |
+| Cloud Buildのログで`Task :app:configureCMakeDebug[<ABI>]`や`Task :xxx:configureCMakeDebug[<ABI>]`が長時間出力される | New Architecture有効時、CMakeの構成(configure)自体がABI・モジュールごとに数分〜十数分かかることがあり、それ自体は異常ではない。ただし**異なるモジュール・異なるABIのタスクが入り乱れて出力される場合はGradleが並列実行している兆候**であり、上記のハング事象につながりうる。`mobile/plugins/withGradleParallelDisabled.js`が有効になっているか(`mobile/app.json`の`plugins`に登録されているか)を確認する |
 
 ---
 

@@ -12,7 +12,8 @@
 # 同一端末に共存インストールできる。
 #
 # 詳細: docs/operations/deploy-android.md
-timeout: 3600s # 60分(org.gradle.parallel=falseに変更し所要時間が未知数のため、実績が取れるまで余裕を持たせる)
+timeout: 3600s # 60分(org.gradle.parallel=falseにより所要時間が未知数のため、実績が取れるまで余裕を持たせる。
+                #      mobile/plugins/withGradleParallelDisabled.js で設定、詳細はdocs/operations/deploy-android.md参照)
 
 options:
   machineType: E2_HIGHCPU_8
