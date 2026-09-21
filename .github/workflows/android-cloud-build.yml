@@ -1,13 +1,22 @@
 name: Android Native Build (Cloud Build)
 
-# 本番リリース用: main ブランチへのマージ時(mobile/** に変更がある場合)のみ自動実行する。
-# Expo のクラウドビルド(EAS Build)はビルドキュー待ちが発生しやすいため、
-# Google Cloud Build 上で Android ネイティブビルドを実行する(姉妹プロジェクト VoiceTranscript と同じ仕組み)。
-# 日常の develop への開発では実行しない(コスト・待ち時間を抑えるため)。
+# feature/develop ブランチの動作確認用ビルド。
+# 署名は行わない(assembleDebugのみ)。Google Cloud Build上でAndroidネイティブビルドを実行し、
+# 生成したAPKをGitHub Actionsのアーティファクトとしてダウンロードできるようにする。
+# 一度このAPKを端末にインストールしておけば、ネイティブ依存に変更が無い限り、
+# 以降は `npm run dev:client` でMetroに接続するだけでJS側の変更を確認できる
+# (詳細: docs/operations/deploy-android.md「Native Buildの考え方」)。
+#
+# トリガー:
+#   - develop ブランチへのマージ(push)時に mobile/** の変更があれば自動実行
+#   - workflow_dispatch(手動実行)。実行時に任意のブランチ(feature/* 等)を指定できる
+#     (GitHub Actionsの「Run workflow」画面の Use workflow from でブランチを選択する)
+#
+# 本番リリース(main ブランチ)のビルド方式は別途検討中のため、本ワークフローの対象外。
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [develop]
     paths:
       - 'mobile/**'
 
@@ -33,7 +42,13 @@ jobs:
 
       - uses: google-github-actions/setup-gcloud@v2
 
-      - name: Submit Cloud Build (Android release build)
+      - name: Determine artifact name
+        id: artifact_name
+        run: |
+          SAFE_REF=$(echo "${{ github.ref_name }}" | tr '/' '-')
+          echo "value=android-build-${SAFE_REF}-${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+
+      - name: Submit Cloud Build (Android native build)
         id: submit
         run: |
           BUILD_ID=$(gcloud builds submit . \
@@ -68,10 +83,8 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: android-build-${{ github.run_number }}
-          path: |
-            cloud-build-artifacts/*.apk
-            cloud-build-artifacts/*.aab
+          name: ${{ steps.artifact_name.outputs.value }}
+          path: cloud-build-artifacts/*.apk
           retention-days: 14
 
       - name: Notify Slack

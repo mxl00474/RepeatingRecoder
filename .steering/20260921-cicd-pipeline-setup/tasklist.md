@@ -17,48 +17,52 @@
   - [x] `docs/design/architecture.md`(ビルド・デプロイ戦略、バックエンドのスコープ)を確認
   - [x] `mobile/package.json` / `app.json`(Expo 構成)を確認
 
-## フェーズ2: Cloud Build 設定ファイル作成
+## フェーズ2(初版・訂正済み): main限定・署名付きリリースビルド一式
 
-- [x] `cloudbuild/android/Dockerfile` 作成(JDK17 + Android SDK + Node.js 24)
-- [x] `cloudbuild/android/cloudbuild.yaml` 作成(リリースビルド、Secret Manager経由の署名)
-- [x] `cloudbuild/android/cloudbuild-dev-client.yaml` 作成(開発ビルド)
+- [x] ~~`.github/workflows/android-cloud-build.yml`(main限定トリガー) / `android-dev-client-build.yml`(手動専用) / 署名付き`cloudbuild.yaml` / `cloudbuild-dev-client.yaml`を作成~~(ユーザーフィードバックにより方針を訂正: トリガーは`main`ではなく`feature/*`(手動)・`develop`(自動)、署名は不要。フェーズ3で作り直し)
 
-## フェーズ3: GitHub Actions ワークフロー作成
+## フェーズ3: 方針訂正後の再実装
 
-- [x] `.github/workflows/android-cloud-build.yml` 作成(`main` への push + `workflow_dispatch`、`mobile/**` paths限定)
-  - [x] Slack通知ステップを含める
-- [x] `.github/workflows/android-dev-client-build.yml` 作成(`workflow_dispatch` 専用)
-  - [x] Slack通知ステップを含める
+- [x] ユーザーからのフィードバックを反映し `requirements.md` / `design.md` を改訂(改訂履歴を明記)
+- [x] `.github/workflows/android-dev-client-build.yml` を削除(1ワークフローに統合)
+- [x] `cloudbuild/android/cloudbuild-dev-client.yaml` を削除(`cloudbuild.yaml` に統合)
+- [x] `cloudbuild/android/cloudbuild.yaml` を書き直す(署名なし・`assembleDebug`のみ)
+- [x] `.github/workflows/android-cloud-build.yml` を書き直す
+  - [x] トリガーを `develop` への push(自動)+ `workflow_dispatch`(任意ブランチでの手動実行)に変更
+  - [x] アーティファクト名にブランチ名を含める(複数`feature/*`ブランチの成果物を区別するため)
+  - [x] Slack通知ステップを維持
+- [x] `cloudbuild/android/Dockerfile` は変更不要(署名有無に依存しないビルド用イメージ定義のため)
 
-## フェーズ4: 手順書整備
+## フェーズ4: 手順書の作り直し
 
-- [x] `docs/operations/deploy-android.md` 作成
-  - [x] GCPプロジェクト作成〜API有効化
+- [x] `docs/operations/deploy-android.md` を書き直す
+  - [x] 対象範囲を「`feature/*`(手動)・`develop`(自動)のみ、`main`は対象外」と明記
+  - [x] 署名鍵管理(Secret Manager)関連の手順をすべて削除
+  - [x] GCPプロジェクト作成〜API有効化(secretmanagerは不要である旨を明記)
   - [x] ビルド用コンテナイメージ(Artifact Registry)登録手順
   - [x] キャッシュ/成果物/ソース転送用GCSバケット作成手順
-  - [x] 署名鍵のSecret Manager登録手順
-  - [x] サービスアカウント権限設定(ビルド実行用・GitHub Actions呼び出し用)
-  - [x] WIF設定(`main`ブランチ限定のオプション手順を含む)
-  - [x] GitHub Secrets/Variables設定一覧
-  - [x] 動作確認手順・トラブルシューティング
-- [x] `docs/operations/cd-notifications.md` 作成
-  - [x] Slack Incoming Webhook作成手順
-  - [x] GitHub Secrets登録手順
-  - [x] 動作確認・トラブルシューティング
+  - [x] サービスアカウント権限設定(署名鍵アクセス権限を除く)
+  - [x] WIF設定(ブランチ限定は行わない旨を明記。手動実行が任意ブランチを対象とするため)
+  - [x] GitHub Secrets/Variables設定一覧(Secret Manager関連を削除)
+  - [x] 「Native Build」の考え方・日常運用の使い方を追加
+  - [x] 動作確認手順・トラブルシューティングを更新(署名関連の項目を削除、debug特有の項目を追加)
+  - [x] 「将来の拡張性」節に `main`/EAS Build の言及を最小限にとどめて記載
+- [x] `docs/operations/cd-notifications.md` を更新
+  - [x] 対象Workflowの表を1ワークフローのみに更新
+  - [x] トラブルシューティング内の`main`限定という誤記を`develop`限定に修正
 
 ## フェーズ5: 品質チェックと修正
 
-- [x] 追加した YAML ファイルの構文検証(`python3 -c "import yaml; ..."`)
+- [x] 追加・変更した YAML ファイルの構文検証(`python3 -c "import yaml; ..."`)
   - [x] `.github/workflows/android-cloud-build.yml`
-  - [x] `.github/workflows/android-dev-client-build.yml`
   - [x] `cloudbuild/android/cloudbuild.yaml`
-  - [x] `cloudbuild/android/cloudbuild-dev-client.yaml`
 - [x] 既存の `backend-ci.yml` / `mobile-ci.yml` に差分がないことを `git diff` で確認
-- [x] Markdown ドキュメントの内部リンク・手順の整合性を目視レビュー
+- [x] Markdown ドキュメントに `main`/EAS Build 関連の記述が(将来の拡張性節を除き)残っていないことを目視確認
 
-## フェーズ6: ドキュメント更新
+## フェーズ6: ドキュメント更新・コミット
 
 - [x] `CLAUDE.md` のディレクトリ構造表が新規ファイルと矛盾しないことを確認(`deploy-android.md` / `cd-notifications.md` は既に記載済みのため変更不要)
+- [x] 変更を追加コミットとしてpush(初版コミットを打ち消すのではなく、訂正の経緯が分かる形で積む)
 - [x] 実装後の振り返り(このファイルの下部に記録)
 
 ---
@@ -71,23 +75,24 @@
 ### 計画と実績の差分
 
 **計画と異なった点**:
-- なし。姉妹プロジェクトの構成をそのままベースにでき、差分は「トリガーを `main` 限定にする」「`_API_BASE_URL` 系の substitution を削除する(バックエンド非依存のため)」「GCE移行の前提を除いてゼロからのセットアップ手順として書き直す」の3点のみで完結した
+- **初版の設計を大きく訂正した**。当初「Expoのcloud buildは待ち時間がかかるので、今後本番リリース用にmainブランチにマージするときのみ利用することを考えています」という要求を「Google Cloud Buildをmainマージ時のみ使う」と読み違え、`main`限定・署名付きリリースビルドとして実装した。実際の要求は逆で、「EAS Build(Expoのクラウドビルド)をmain限定で使う」という意味であり、`feature/*`・`develop`は Google Cloud Build(署名不要のdebugビルド)を使うという内容だった。ユーザーからのフィードバックで訂正し、フェーズ3以降で作り直した
 
 **新たに必要になったタスク**:
-- なし
+- ユーザーとの認識合わせ(AskUserQuestion)による要求の再確認
+- 誤って作成した`main`限定・署名付き設定一式の削除、および`requirements.md`/`design.md`の改訂
 
 **技術的理由でスキップしたタスク**:
-- なし
+- なし(誤りは技術的理由ではなく要求の読み違えによるものであり、`tasklist.md`のスキップ許可条件には該当しないため、削除・作り直しという形で全タスクを完了させた)
 
 ### 学んだこと
 
 **技術的な学び**:
-- Cloud Build を「特定ブランチへのマージ時のみ」に限定する場合、GitHub Actions 側のトリガー条件だけでなく、Workload Identity Federation の `--attribute-condition` に `attribute.ref` を含めることで、認証レベルでもブランチを制限できる(コスト・セキュリティ両面でより安全な構成にできる)
-- オフライン完結型アプリ(バックエンド非依存)の場合、姉妹プロジェクトの `EXPO_PUBLIC_API_BASE_URL` のような接続先切り替えロジックがまるごと不要になり、ワークフロー・Cloud Build設定がシンプルになる
+- Cloud Build の「Native Build」パターン(ネイティブビルドを1回行えば、以降はMetro接続のみでJS変更を確認できる)は、`assembleDebug`(署名不要)で実現でき、`feature/*`・`develop`のような日常的な動作確認用途には署名済みリリースビルドより大幅にシンプルな構成で済む
+- `workflow_dispatch`はGitHub Actionsの実行画面で対象ブランチ(`Use workflow from`)を選択できるため、「featureブランチを手動指定してビルド」という要求は追加のinput定義なしで標準機能だけで満たせる
 
 **プロセス上の改善点**:
-- 姉妹プロジェクトを実際に clone して一次情報(ワークフローYAML本体)を確認したことで、ドキュメントの記述だけでは分からない実装の細部(`trap` によるkeystore削除、`CLOUD_LOGGING_ONLY` 時のログ非表示挙動など)を正確に移植できた
+- 自然文の要求(特に「〜の場合のみ利用する」のような条件節)は、主語(利用するのはCloud BuildかEAS Buildか)を取り違えるリスクがある。姉妹プロジェクトの実装から類推して補完する際は、类推した内容を要求文と改めて突き合わせ、曖昧な場合はAskUserQuestionで確認してから実装すべきだった(今回は実装後に判明し、手戻りが発生した)
 
 ### 次回への改善提案
-- 実際に GCP リソースを構築する際は、本手順書の「動作確認手順」に沿って一つずつ確認し、つまずいた箇所があれば「トラブルシューティング」節に追記していくこと
-- バックエンド(FastAPI)を P2 で新設する際は、姉妹プロジェクトの `deploy-cloud-run.md` を参考に本タスクと同様の手順で `docs/operations/deploy-cloud-run.md` を整備すること
+- 「AをBの場合のみ使う」という条件文が出てきた場合、AとBそれぞれが何を指すか(特に複数のクラウドビルドサービスが登場する文脈)を実装前に明示的に復唱・確認する
+- `main`ブランチのビルド・デプロイ方式(EAS Build、将来のGoogle Play / Play Store自動デプロイ)を正式に整備する際は、`docs/operations/deploy-android.md`とは別のドキュメント(例: `docs/operations/deploy-android-release.md`等)として新規に作成すること。本書の「対象範囲」を書き換えて混在させないこと
