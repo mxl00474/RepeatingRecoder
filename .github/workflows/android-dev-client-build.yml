@@ -1,0 +1,104 @@
+name: Android Dev Client Build (Cloud Build)
+
+# feature ブランチ向けの「OTAインストールの箱」ビルド。
+# debugビルドタイプ(Metro接続前提、JSバンドル非埋め込み)をGoogle Cloud Build上で実行する。
+# 一度このAPKを端末にインストールしておけば、ネイティブ依存に変更が無い限り、
+# 以降は `npm run dev:client` でMetroに接続するだけでJS側の変更を都度確認でき、
+# 毎回このワークフローを再実行する必要はない(ネイティブ依存を変更した場合のみ再実行する)。
+#
+# トリガー: 常に workflow_dispatch(手動実行)。実行時に対象の feature/* ブランチを指定する
+# (GitHub Actionsの「Run workflow」画面の Use workflow from でブランチを選択する)。
+#
+# develop ブランチの動作確認は android-cloud-build.yml(release ビルド、develop自動実行)を使う。
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: android-native-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDP }}
+          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: Determine artifact name
+        id: artifact_name
+        run: |
+          SAFE_REF=$(echo "${{ github.ref_name }}" | tr '/' '-')
+          echo "value=android-dev-client-${SAFE_REF}-${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+
+      - name: Submit Cloud Build (Android dev client build)
+        id: submit
+        run: |
+          BUILD_ID=$(gcloud builds submit . \
+            --config=cloudbuild/android/cloudbuild-dev-client.yaml \
+            --project="${{ vars.GCP_PROJECT_ID }}" \
+            --region="${{ vars.GCP_REGION }}" \
+            --service-account="${{ vars.CLOUDBUILD_SERVICE_ACCOUNT }}" \
+            --gcs-source-staging-dir="gs://${{ vars.CLOUDBUILD_STAGING_BUCKET }}/source" \
+            --substitutions="_BUILDER_IMAGE=${{ vars.CLOUDBUILD_BUILDER_IMAGE }},_CACHE_BUCKET=${{ vars.CLOUDBUILD_CACHE_BUCKET }},_ARTIFACT_BUCKET=${{ vars.CLOUDBUILD_ARTIFACT_BUCKET }}" \
+            --async --format='value(id)')
+          echo "build_id=$BUILD_ID" >> "$GITHUB_OUTPUT"
+
+          gcloud builds log --stream "$BUILD_ID" \
+            --project="${{ vars.GCP_PROJECT_ID }}" \
+            --region="${{ vars.GCP_REGION }}"
+
+          STATUS=$(gcloud builds describe "$BUILD_ID" \
+            --project="${{ vars.GCP_PROJECT_ID }}" \
+            --region="${{ vars.GCP_REGION }}" \
+            --format='value(status)')
+          if [ "$STATUS" != "SUCCESS" ]; then
+            echo "::error::Cloud Build finished with status $STATUS"
+            exit 1
+          fi
+
+      - name: Download build artifacts from GCS
+        run: |
+          mkdir -p cloud-build-artifacts
+          gsutil -m cp -r \
+            "gs://${{ vars.CLOUDBUILD_ARTIFACT_BUCKET }}/${{ steps.submit.outputs.build_id }}/*" \
+            cloud-build-artifacts/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.artifact_name.outputs.value }}
+          path: cloud-build-artifacts/*.apk
+          retention-days: 14
+
+      - name: Notify Slack
+        if: always()
+        continue-on-error: true
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+        run: |
+          if [ -z "$SLACK_WEBHOOK_URL" ]; then
+            echo "SLACK_WEBHOOK_URL is not set. Skipping Slack notification."
+            exit 0
+          fi
+
+          if [ "${{ job.status }}" = "success" ]; then
+            EMOJI=":white_check_mark:"
+            RESULT="成功"
+          else
+            EMOJI=":x:"
+            RESULT="失敗"
+          fi
+
+          RUN_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          curl -sS -f --max-time 10 -X POST -H 'Content-type: application/json' \
+            --data "{\"text\":\"${EMOJI} *Android Dev Client Build (Cloud Build)* が${RESULT}しました\nbranch: \`${GITHUB_REF_NAME}\`\n<${RUN_URL}|実行結果を見る>\"}" \
+            "$SLACK_WEBHOOK_URL"
