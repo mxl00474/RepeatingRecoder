@@ -58,12 +58,12 @@ React Native 0.76以降はNew Architectureがデフォルト有効(0.82以降は
 **理由**:
 1. 姉妹プロジェクトで発生したNew Architecture非互換クラッシュを、実際にexpo-audioへの置き換えで解決した実績がある(同種のリスクを既に踏んでいるため、再現性の高い知見)
 2. PRD/機能設計書で必要な機能(再生・一時停止・シーク・速度変更・録音・録音の即時再生)をすべて標準APIでカバーできる
-3. `isMeteringEnabled` / `useAudioSampleListener` により、波形表示(機能設計書のWaveformService)に活用できる可能性がある(実装着手時に、ファイルデコード方式との比較検討を行う)
-4. Expo公式パッケージであり、`react-native-audio-recorder-player`のような非推奨化のリスクが相対的に低い
+3. Expo公式パッケージであり、`react-native-audio-recorder-player`のような非推奨化のリスクが相対的に低い
+
+**波形生成方式の決定**: 機能設計書で設計した「ファイルデコード→間引き」方式(`WaveformService`)を正式採用する。`expo-audio`の`isMeteringEnabled`/`useAudioSampleListener`によるリアルタイム振幅取得は、実装後に`WaveformService`のパフォーマンスやUXが問題になった場合にのみ、代替・追加手段として検討する(実装をブロックする事前調査は行わない。まず動くものを作ることを優先する)。
 
 **残課題(実装着手時に確認)**:
 - New Architecture対応について公式ドキュメントに明記がないため、実装着手時に最新READMEで再確認する
-- 波形描画に`useAudioSampleListener`を使うか、機能設計書で設計した「ファイルデコード→間引き」方式(WaveformService)を使うか、実機での精度・パフォーマンスを比較して決定する。P0の波形表示機能をブロックしうる検証のため、`.steering/`配下の実装計画(ステアリングファイル)に、実装着手前のスパイク調査(1〜2日程度を想定)として明記してから着手する
 
 **バックアッププラン**: expo-audioで致命的な問題(録音品質、バックグラウンド動作等)が見つかった場合は、`react-native-nitro-sound`(候補2)へ切り替える。ただし波形/メータリングAPIがない可能性が高いため、その場合は別途、波形生成をファイルデコード方式(WaveformService)のみに一本化する設計変更が必要になる。
 
