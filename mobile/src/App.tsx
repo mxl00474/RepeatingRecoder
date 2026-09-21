@@ -1,5 +1,6 @@
 import * as DocumentPicker from 'expo-document-picker';
 import { Linking } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { MainScreen } from './screens/MainScreen';
 import { PracticePlaybackController } from './controllers/PracticePlaybackController';
 import { RecordingController } from './controllers/RecordingController';
@@ -57,11 +58,13 @@ async function openAppSettings(): Promise<void> {
 /** アプリのエントリーポイント(`repository-structure.md` 参照)。 */
 export default function App() {
   return (
-    <MainScreen
-      practicePlaybackController={practicePlaybackController}
-      recordingController={recordingController}
-      pickAudioFile={pickAudioFile}
-      openAppSettings={openAppSettings}
-    />
+    <SafeAreaProvider>
+      <MainScreen
+        practicePlaybackController={practicePlaybackController}
+        recordingController={recordingController}
+        pickAudioFile={pickAudioFile}
+        openAppSettings={openAppSettings}
+      />
+    </SafeAreaProvider>
   );
 }

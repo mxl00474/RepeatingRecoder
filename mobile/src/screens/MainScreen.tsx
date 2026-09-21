@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Platform, StatusBar, StyleSheet, View } from 'react-native';
+import { Alert, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PracticePane } from '../components/PracticePane';
 import { RecordingPane } from '../components/RecordingPane';
 import type { PracticePlaybackController } from '../controllers/PracticePlaybackController';
@@ -33,6 +34,7 @@ export function MainScreen({
   pickAudioFile,
   openAppSettings,
 }: MainScreenProps) {
+  const insets = useSafeAreaInsets();
   const [playbackState, setPlaybackState] = useState<PlaybackState>(() =>
     practicePlaybackController.getState()
   );
@@ -205,7 +207,13 @@ export function MainScreen({
   );
 
   return (
-    <View testID="main-screen" style={styles.container}>
+    <View
+      testID="main-screen"
+      style={[
+        styles.container,
+        { paddingTop: insets.top, paddingBottom: insets.bottom },
+      ]}
+    >
       <PracticePane
         waveform={practiceWaveform}
         positionMs={playbackState.positionMs}
@@ -241,8 +249,5 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#ffffff',
-    // AndroidはOSのステータスバーに画面上部が被らないよう余白を確保する
-    // (iOSは`react-native`のデフォルトのセーフエリア挙動に委ねる)。
-    paddingTop: Platform.OS === 'android' ? (StatusBar.currentHeight ?? 0) : 0,
   },
 });

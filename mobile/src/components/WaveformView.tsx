@@ -43,9 +43,11 @@ export function WaveformView({
   testID,
 }: WaveformViewProps) {
   const [width, setWidth] = useState(0);
+  const [height, setHeight] = useState(0);
 
   const handleLayout = useCallback((event: LayoutChangeEvent) => {
     setWidth(event.nativeEvent.layout.width);
+    setHeight(event.nativeEvent.layout.height);
   }, []);
 
   const handleTouch = useCallback(
@@ -75,7 +77,7 @@ export function WaveformView({
     >
       <Svg
         width="100%"
-        height="100%"
+        height={height}
         viewBox={`0 0 100 ${VIEW_BOX_HEIGHT}`}
         preserveAspectRatio="none"
       >
