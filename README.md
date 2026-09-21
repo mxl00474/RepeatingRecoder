@@ -2,6 +2,20 @@
 
 Repeating Recorder(リピーティング練習用 音声比較レコーダー)開発用レポジトリ。詳細は `docs/design/product-requirements.md` を参照。
 
+## モバイルアプリ (`mobile/`)
+
+React Native (Expo管理下) + TypeScriptで実装。詳細は `docs/design/architecture.md` / `docs/design/repository-structure.md` を参照。
+
+```bash
+cd mobile
+npm ci                 # 依存関係インストール
+npm run dev             # 開発サーバー起動 (expo start。expo-dev-client の開発ビルドが必要)
+npm test                # テスト (Vitest)
+npm run test:coverage   # テスト + カバレッジ
+npm run lint             # ESLint
+npm run typecheck        # 型チェック
+```
+
 ## 新しいレポジトリへのコミット方法
 ```
 git add .

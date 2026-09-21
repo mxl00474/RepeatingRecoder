@@ -1,0 +1,20 @@
+{
+  "name": "repeating-recorder",
+  "private": true,
+  "description": "Repeating Recorder monorepo root (mobile app lives in mobile/)",
+  "scripts": {
+    "typecheck": "npm run typecheck --prefix mobile",
+    "lint": "npm run lint --prefix mobile",
+    "test": "npm test --prefix mobile"
+  },
+  "lint-staged": {
+    "mobile/**/*.{ts,tsx}": [
+      "npm run lint --prefix mobile -- --fix",
+      "npm run format --prefix mobile"
+    ]
+  },
+  "devDependencies": {
+    "husky": "^9.1.7",
+    "lint-staged": "^15.2.10"
+  }
+}

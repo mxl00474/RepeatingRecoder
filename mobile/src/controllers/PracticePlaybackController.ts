@@ -1,0 +1,135 @@
+import type { AudioEngine, PlaybackHandle } from './AudioEngine';
+import type { WaveformService } from '../services/WaveformService';
+import type { PracticeTrack } from '../types/PracticeTrack';
+import type { PlaybackRate, PlaybackState } from '../types/PlaybackState';
+import { SEEK_STEP_MS } from '../types/PlaybackState';
+import { generateId } from '../services/generateId';
+
+/** 波形バーの表示本数(`functional-design.md`「アルゴリズム設計」の例に準拠)。 */
+const TARGET_WAVEFORM_SAMPLE_COUNT = 150;
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(Math.max(value, min), max);
+}
+
+/**
+ * 練習用音声の読み込み・再生/一時停止/シーク/速度変更を制御するコントローラー
+ * (`functional-design.md` のインターフェース定義に準拠)。
+ */
+export class PracticePlaybackController {
+  private handle: PlaybackHandle | null = null;
+  private unsubscribePosition: (() => void) | null = null;
+  private state: PlaybackState = {
+    status: 'idle',
+    positionMs: 0,
+    durationMs: 0,
+    playbackRate: 1.0,
+  };
+  private readonly listeners = new Set<(state: PlaybackState) => void>();
+
+  constructor(
+    private readonly audioEngine: AudioEngine,
+    private readonly waveformService: WaveformService
+  ) {}
+
+  async load(fileUri: string): Promise<PracticeTrack> {
+    await this.unloadCurrentHandle();
+
+    const { handle, durationMs } =
+      await this.audioEngine.loadForPlayback(fileUri);
+    this.handle = handle;
+    this.unsubscribePosition = handle.onPositionChange((positionMs) => {
+      this.updateState({ positionMs });
+    });
+
+    const waveform = await this.waveformService.generate(
+      fileUri,
+      TARGET_WAVEFORM_SAMPLE_COUNT
+    );
+
+    this.state = {
+      status: 'idle',
+      positionMs: 0,
+      durationMs,
+      playbackRate: 1.0,
+    };
+    this.notify();
+
+    return {
+      id: generateId(),
+      fileUri,
+      durationMs,
+      waveform,
+      loadedAt: new Date(),
+    };
+  }
+
+  async play(): Promise<void> {
+    const handle = this.requireHandle();
+    await handle.play();
+    this.updateState({ status: 'playing' });
+  }
+
+  async pause(): Promise<void> {
+    const handle = this.requireHandle();
+    await handle.pause();
+    this.updateState({ status: 'paused' });
+  }
+
+  async seekTo(positionMs: number): Promise<void> {
+    const handle = this.requireHandle();
+    const clamped = clamp(positionMs, 0, this.state.durationMs);
+    await handle.seekTo(clamped);
+    this.updateState({ positionMs: clamped });
+  }
+
+  /** 早送り/巻き戻し(±10秒、PRD要件)。 */
+  async seekBy(deltaMs: number): Promise<void> {
+    await this.seekTo(this.state.positionMs + deltaMs);
+  }
+
+  async setPlaybackRate(rate: PlaybackRate): Promise<void> {
+    const handle = this.requireHandle();
+    await handle.setPlaybackRate(rate);
+    this.updateState({ playbackRate: rate });
+  }
+
+  getState(): PlaybackState {
+    return { ...this.state };
+  }
+
+  onStateChange(listener: (state: PlaybackState) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  private requireHandle(): PlaybackHandle {
+    if (!this.handle) {
+      throw new Error('練習音声が読み込まれていません');
+    }
+    return this.handle;
+  }
+
+  private async unloadCurrentHandle(): Promise<void> {
+    this.unsubscribePosition?.();
+    this.unsubscribePosition = null;
+    if (this.handle) {
+      await this.handle.unload();
+      this.handle = null;
+    }
+  }
+
+  private updateState(patch: Partial<PlaybackState>): void {
+    this.state = { ...this.state, ...patch };
+    this.notify();
+  }
+
+  private notify(): void {
+    const snapshot = this.getState();
+    for (const listener of this.listeners) {
+      listener(snapshot);
+    }
+  }
+}
+
+export { SEEK_STEP_MS };

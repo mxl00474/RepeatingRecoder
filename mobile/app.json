@@ -1,0 +1,27 @@
+{
+  "expo": {
+    "name": "Repeating Recorder",
+    "slug": "repeating-recorder",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": false,
+      "infoPlist": {
+        "NSMicrophoneUsageDescription": "リピーティング練習の発話を録音するためにマイクを使用します。"
+      }
+    },
+    "android": {
+      "permissions": ["RECORD_AUDIO"]
+    },
+    "plugins": [
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "リピーティング練習の発話を録音するためにマイクを使用します。"
+        }
+      ]
+    ]
+  }
+}

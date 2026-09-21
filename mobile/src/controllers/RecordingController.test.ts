@@ -1,0 +1,229 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { RecordingController } from './RecordingController';
+import type {
+  AudioEngine,
+  PlaybackHandle,
+  RecordingSession,
+} from './AudioEngine';
+import type { WaveformService } from '../services/WaveformService';
+import type { WaveformData } from '../types/WaveformData';
+import { PermissionDeniedError } from '../types/PermissionDeniedError';
+
+const DUMMY_WAVEFORM: WaveformData = { peaks: [0.3], sampleCount: 1 };
+
+function createFakeRecordingSession(
+  fileUri: string,
+  durationMs: number
+): RecordingSession {
+  return {
+    stop: vi.fn().mockResolvedValue({ fileUri, durationMs }),
+    onDurationChange: vi.fn(() => () => {}),
+  };
+}
+
+function createFakePlaybackHandle(): PlaybackHandle {
+  return {
+    play: vi.fn().mockResolvedValue(undefined),
+    pause: vi.fn().mockResolvedValue(undefined),
+    seekTo: vi.fn().mockResolvedValue(undefined),
+    setPlaybackRate: vi.fn().mockResolvedValue(undefined),
+    unload: vi.fn().mockResolvedValue(undefined),
+    onPositionChange: vi.fn(() => () => {}),
+  };
+}
+
+function createFakeAudioEngine(options: {
+  hasPermission?: boolean;
+  requestPermissionResult?: boolean;
+  recordingSession?: RecordingSession;
+  playbackHandle?: PlaybackHandle;
+}) {
+  return {
+    loadForPlayback: vi.fn().mockResolvedValue({
+      handle: options.playbackHandle ?? createFakePlaybackHandle(),
+      durationMs: 5_000,
+    }),
+    hasMicrophonePermission: vi
+      .fn()
+      .mockResolvedValue(options.hasPermission ?? true),
+    requestMicrophonePermission: vi
+      .fn()
+      .mockResolvedValue(options.requestPermissionResult ?? false),
+    startRecording: vi
+      .fn()
+      .mockResolvedValue(
+        options.recordingSession ??
+          createFakeRecordingSession('file://recordings/current.m4a', 5_000)
+      ),
+    deleteFile: vi.fn().mockResolvedValue(undefined),
+  } satisfies AudioEngine;
+}
+
+function createFakeWaveformService(): WaveformService {
+  return {
+    generate: vi.fn().mockResolvedValue(DUMMY_WAVEFORM),
+  } as unknown as WaveformService;
+}
+
+describe('RecordingController', () => {
+  let waveformService: WaveformService;
+
+  beforeEach(() => {
+    waveformService = createFakeWaveformService();
+  });
+
+  describe('startRecording', () => {
+    it('正常系: マイク権限がある場合、録音を開始しstatusがrecordingになる', async () => {
+      // Given: 準備
+      const audioEngine = createFakeAudioEngine({ hasPermission: true });
+      const controller = new RecordingController(audioEngine, waveformService);
+
+      // When: 実行
+      await controller.startRecording();
+
+      // Then: 検証
+      expect(audioEngine.startRecording).toHaveBeenCalledTimes(1);
+      expect(controller.getState().status).toBe('recording');
+    });
+
+    it('正常系: マイク権限が未確定でもリクエストが許可されれば録音を開始する', async () => {
+      // Given: 準備
+      const audioEngine = createFakeAudioEngine({
+        hasPermission: false,
+        requestPermissionResult: true,
+      });
+      const controller = new RecordingController(audioEngine, waveformService);
+
+      // When: 実行
+      await controller.startRecording();
+
+      // Then: 検証
+      expect(audioEngine.requestMicrophonePermission).toHaveBeenCalledTimes(
+        1
+      );
+      expect(controller.getState().status).toBe('recording');
+    });
+
+    it('異常系: マイク権限が拒否されている場合PermissionDeniedErrorをスローする', async () => {
+      // Given: 準備
+      const audioEngine = createFakeAudioEngine({
+        hasPermission: false,
+        requestPermissionResult: false,
+      });
+      const controller = new RecordingController(audioEngine, waveformService);
+
+      // When/Then: 実行と検証
+      await expect(controller.startRecording()).rejects.toThrow(
+        PermissionDeniedError
+      );
+      expect(audioEngine.startRecording).not.toHaveBeenCalled();
+    });
+
+    it('正常系: 新規録音開始時に前回の録音ファイルを破棄する', async () => {
+      // Given: 準備
+      const audioEngine = createFakeAudioEngine({ hasPermission: true });
+      const controller = new RecordingController(audioEngine, waveformService);
+      await controller.startRecording();
+      await controller.stopRecording();
+
+      // When: 実行(再度録音開始)
+      await controller.startRecording();
+
+      // Then: 検証
+      expect(audioEngine.deleteFile).toHaveBeenCalledWith(
+        'file://recordings/current.m4a'
+      );
+    });
+  });
+
+  describe('stopRecording', () => {
+    it('正常系: 録音を停止しRecordingを返し、再生可能な状態にする', async () => {
+      // Given: 準備
+      const audioEngine = createFakeAudioEngine({ hasPermission: true });
+      const controller = new RecordingController(audioEngine, waveformService);
+      await controller.startRecording();
+
+      // When: 実行
+      const recording = await controller.stopRecording();
+
+      // Then: 検証
+      expect(recording.fileUri).toBe('file://recordings/current.m4a');
+      expect(recording.durationMs).toBe(5_000);
+      expect(recording.waveform).toEqual(DUMMY_WAVEFORM);
+      expect(controller.getState()).toMatchObject({
+        status: 'idle',
+        durationMs: 5_000,
+      });
+    });
+
+    it('異常系: 録音していない状態でstopRecording()を呼ぶとエラーになる', async () => {
+      // Given: 準備
+      const audioEngine = createFakeAudioEngine({ hasPermission: true });
+      const controller = new RecordingController(audioEngine, waveformService);
+
+      // When/Then: 実行と検証
+      await expect(controller.stopRecording()).rejects.toThrow(
+        '録音が開始されていません'
+      );
+    });
+  });
+
+  describe('play/pause', () => {
+    it('正常系: 停止後の録音を再生・一時停止できる', async () => {
+      // Given: 準備
+      const playbackHandle = createFakePlaybackHandle();
+      const audioEngine = createFakeAudioEngine({
+        hasPermission: true,
+        playbackHandle,
+      });
+      const controller = new RecordingController(audioEngine, waveformService);
+      await controller.startRecording();
+      await controller.stopRecording();
+
+      // When: 実行
+      await controller.play();
+
+      // Then: 検証
+      expect(playbackHandle.play).toHaveBeenCalledTimes(1);
+      expect(controller.getState().status).toBe('playing');
+
+      // When: 実行
+      await controller.pause();
+
+      // Then: 検証
+      expect(playbackHandle.pause).toHaveBeenCalledTimes(1);
+      expect(controller.getState().status).toBe('paused');
+    });
+
+    it('異常系: 録音がない状態でplay()を呼ぶとエラーになる', async () => {
+      // Given: 準備
+      const audioEngine = createFakeAudioEngine({ hasPermission: true });
+      const controller = new RecordingController(audioEngine, waveformService);
+
+      // When/Then: 実行と検証
+      await expect(controller.play()).rejects.toThrow(
+        '再生可能な録音がありません'
+      );
+    });
+  });
+
+  describe('onStateChange', () => {
+    it('正常系: 状態変化を購読でき、unsubscribeで解除できる', async () => {
+      // Given: 準備
+      const audioEngine = createFakeAudioEngine({ hasPermission: true });
+      const controller = new RecordingController(audioEngine, waveformService);
+      const listener = vi.fn();
+      const unsubscribe = controller.onStateChange(listener);
+
+      // When: 実行
+      await controller.startRecording();
+      expect(listener).toHaveBeenCalled();
+      listener.mockClear();
+      unsubscribe();
+      await controller.stopRecording();
+
+      // Then: 検証(unsubscribe後は呼ばれない)
+      expect(listener).not.toHaveBeenCalled();
+    });
+  });
+});
