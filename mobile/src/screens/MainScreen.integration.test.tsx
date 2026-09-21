@@ -10,6 +10,7 @@ import type {
   RecordingSession,
 } from '../controllers/AudioEngine';
 import type { AudioDecoder } from '../services/AudioDecoder';
+import { AudioLoadError } from '../types/AudioLoadError';
 
 function createFakePlaybackHandle(): PlaybackHandle {
   return {
@@ -255,23 +256,104 @@ describe('MainScreen 統合テスト', () => {
       expect(practicePlaybackController.getState().status).toBe('idle');
     });
 
-    it('マイク権限以外の予期しないエラーは再スローされる', async () => {
+    it('マイク権限以外の予期しないエラーは再スローされず、汎用エラーメッセージを表示する', async () => {
       // Given: 準備(マイク権限確認自体が予期しないエラーで失敗する)
-      const unexpectedError = new Error('予期しないネイティブエラー');
       audioEngine = createFakeAudioEngine({
-        hasMicrophonePermission: vi.fn().mockRejectedValue(unexpectedError),
+        hasMicrophonePermission: vi
+          .fn()
+          .mockRejectedValue(new Error('予期しないネイティブエラー')),
       });
       recordingController = new RecordingController(audioEngine, waveformService);
       const renderer = renderMainScreen();
 
-      // When/Then: 実行と検証
-      await expect(
-        act(async () => {
-          await renderer.root
-            .findByProps({ testID: 'record-button' })
-            .props.onPress();
-        })
-      ).rejects.toThrow('予期しないネイティブエラー');
+      const { Alert } = await import('react-native');
+      const alertSpy = vi.mocked(Alert.alert);
+      alertSpy.mockClear();
+
+      // When: 実行(例外がスローされずに処理が完了することを確認)
+      await pressAsync(renderer, 'record-button');
+
+      // Then: 検証(汎用エラーダイアログが表示され、状態はidleのまま)
+      expect(alertSpy).toHaveBeenCalledWith(
+        'エラーが発生しました',
+        '再生中にエラーが発生しました。もう一度お試しください'
+      );
+      expect(recordingController.getState().status).toBe('idle');
+    });
+  });
+
+  describe('練習音声の読み込みエラー', () => {
+    it('対応形式でないファイルの選択時、AudioLoadErrorを捕捉してエラーダイアログを表示する', async () => {
+      // Given: 準備
+      pickAudioFile = vi
+        .fn()
+        .mockRejectedValue(
+          new AudioLoadError(
+            '音声ファイルを読み込めませんでした。対応形式(MP3/WAV/M4A)を確認してください',
+            'file://unsupported.aac'
+          )
+        );
+      const renderer = renderMainScreen();
+
+      const { Alert } = await import('react-native');
+      const alertSpy = vi.mocked(Alert.alert);
+      alertSpy.mockClear();
+
+      // When: 実行
+      await pressAsync(renderer, 'select-practice-file-button');
+
+      // Then: 検証
+      expect(alertSpy).toHaveBeenCalledWith(
+        '読み込みエラー',
+        '音声ファイルを読み込めませんでした。対応形式(MP3/WAV/M4A)を確認してください'
+      );
+      expect(practicePlaybackController.getState().status).toBe('idle');
+    });
+  });
+
+  describe('練習音声の再生/一時停止トグル', () => {
+    it('再生中に再生/一時停止ボタンを押すとpause()が呼ばれる', async () => {
+      // Given: 準備(読み込み→再生中の状態にする)
+      const renderer = renderMainScreen();
+      await pressAsync(renderer, 'select-practice-file-button');
+      await pressAsync(renderer, 'play-pause-button');
+      expect(practicePlaybackController.getState().status).toBe('playing');
+
+      // When: 実行(再度タップ)
+      await pressAsync(renderer, 'play-pause-button');
+
+      // Then: 検証
+      expect(practicePlaybackController.getState().status).toBe('paused');
+    });
+  });
+
+  describe('二重タップ防止', () => {
+    it('処理中に同じボタンを連打しても、操作は1回しか実行されない', async () => {
+      // Given: 準備(pickAudioFileの解決を遅延させ、処理中の状態を作る)
+      let resolvePick: (value: string) => void = () => {};
+      pickAudioFile = vi.fn(
+        () =>
+          new Promise<string>((resolve) => {
+            resolvePick = resolve;
+          })
+      );
+      const renderer = renderMainScreen();
+
+      // When: 実行(処理完了前に連打)
+      const button = renderer.root.findByProps({
+        testID: 'select-practice-file-button',
+      });
+      act(() => {
+        void button.props.onPress();
+        void button.props.onPress();
+      });
+      await act(async () => {
+        resolvePick('file://practice.mp3');
+        await Promise.resolve();
+      });
+
+      // Then: 検証(pickAudioFile自体は1回しか呼ばれない)
+      expect(pickAudioFile).toHaveBeenCalledTimes(1);
     });
   });
 });

@@ -3,6 +3,7 @@ import { PracticePlaybackController } from './PracticePlaybackController';
 import type { AudioEngine, PlaybackHandle } from './AudioEngine';
 import type { WaveformService } from '../services/WaveformService';
 import type { WaveformData } from '../types/WaveformData';
+import { AudioLoadError } from '../types/AudioLoadError';
 
 const DUMMY_WAVEFORM: WaveformData = { peaks: [0.1, 0.2], sampleCount: 2 };
 
@@ -82,6 +83,37 @@ describe('PracticePlaybackController', () => {
 
       // Then: 検証
       expect(firstHandleUnload).toHaveBeenCalledTimes(1);
+    });
+
+    it('正常系: 波形生成がAudioLoadErrorで失敗しても、空の波形でPracticeTrackを返す(再生は継続可能)', async () => {
+      // Given: 準備(MP3/M4A等、波形デコード未対応のケースを想定)
+      vi.mocked(waveformService.generate).mockRejectedValue(
+        new AudioLoadError('波形生成に非対応です', 'file://practice.mp3')
+      );
+
+      // When: 実行
+      const track = await controller.load('file://practice.mp3');
+
+      // Then: 検証(音声自体は読み込み完了しstatusはidle、waveformのみ空)
+      expect(track.waveform).toEqual({ peaks: [], sampleCount: 0 });
+      expect(track.durationMs).toBe(60_000);
+      expect(controller.getState()).toMatchObject({
+        status: 'idle',
+        durationMs: 60_000,
+      });
+      expect(handle.unload).not.toHaveBeenCalled();
+    });
+
+    it('異常系: 波形生成がAudioLoadError以外で失敗した場合、確保済みハンドルを解放してから再スローする', async () => {
+      // Given: 準備
+      const unexpectedError = new Error('予期しない内部エラー');
+      vi.mocked(waveformService.generate).mockRejectedValue(unexpectedError);
+
+      // When/Then: 実行と検証
+      await expect(controller.load('file://practice.mp3')).rejects.toThrow(
+        '予期しない内部エラー'
+      );
+      expect(handle.unload).toHaveBeenCalledTimes(1);
     });
   });
 

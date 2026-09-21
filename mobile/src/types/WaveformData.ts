@@ -5,3 +5,12 @@ export interface WaveformData {
   /** peaksの要素数(=画面上の波形バーの本数)。 */
   sampleCount: number;
 }
+
+/**
+ * 波形が生成できない場合のプレースホルダー。
+ *
+ * 音声自体の読み込み・再生には成功したが波形生成のみが失敗した場合
+ * (例: `ExpoAudioDecoder` が非対応の圧縮コーデックだった場合)に、
+ * 再生機能を止めずに処理を継続するためのフォールバック値として使う。
+ */
+export const EMPTY_WAVEFORM: WaveformData = { peaks: [], sampleCount: 0 };

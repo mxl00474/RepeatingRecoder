@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { PracticePane } from '../components/PracticePane';
 import { RecordingPane } from '../components/RecordingPane';
@@ -8,10 +8,9 @@ import type { PlaybackRate, PlaybackState } from '../types/PlaybackState';
 import { SEEK_STEP_MS } from '../types/PlaybackState';
 import type { RecordingState } from '../types/RecordingState';
 import type { WaveformData } from '../types/WaveformData';
+import { EMPTY_WAVEFORM } from '../types/WaveformData';
 import { AudioLoadError } from '../types/AudioLoadError';
 import { PermissionDeniedError } from '../types/PermissionDeniedError';
-
-const EMPTY_WAVEFORM: WaveformData = { peaks: [], sampleCount: 0 };
 
 export interface MainScreenProps {
   practicePlaybackController: PracticePlaybackController;
@@ -54,94 +53,136 @@ export function MainScreen({
     [recordingController]
   );
 
-  const handleSelectPracticeFile = useCallback(async () => {
-    try {
-      const fileUri = await pickAudioFile();
-      if (!fileUri) return;
+  // 二重タップによる操作の重複実行(例: 録音開始中の連打)を防ぐためのガード。
+  const isBusyRef = useRef(false);
 
-      const track = await practicePlaybackController.load(fileUri);
-      setPracticeWaveform(track.waveform);
-    } catch (error) {
-      if (error instanceof AudioLoadError) {
+  /**
+   * 各操作ハンドラの共通ラッパー。予期しないエラーでアプリがクラッシュしたり
+   * 無反応になったりしないよう、`functional-design.md`「エラーハンドリング」
+   * の分類に沿って一元的にエラーメッセージを表示する
+   * (エラーは再スローせず、UIレイヤーで最終的に握りつぶす)。
+   */
+  const runAction = useCallback(
+    async (action: () => Promise<void>) => {
+      if (isBusyRef.current) return;
+      isBusyRef.current = true;
+      try {
+        await action();
+      } catch (error) {
+        if (error instanceof AudioLoadError) {
+          Alert.alert(
+            '読み込みエラー',
+            '音声ファイルを読み込めませんでした。対応形式(MP3/WAV/M4A)を確認してください'
+          );
+          return;
+        }
+        if (error instanceof PermissionDeniedError) {
+          Alert.alert('マイクへのアクセスが許可されていません', undefined, [
+            { text: 'キャンセル', style: 'cancel' },
+            { text: '設定を開く', onPress: () => void openAppSettings() },
+          ]);
+          return;
+        }
+        // 予期しないエラーは状態をリセットせずログにのみ記録し、
+        // 「再生中にエラーが発生しました」の汎用メッセージを表示する
+        // (PRD非機能要件「アプリがクラッシュしない」に対応)。
+        console.error(error);
         Alert.alert(
-          '読み込みエラー',
-          '音声ファイルを読み込めませんでした。対応形式(MP3/WAV/M4A)を確認してください'
+          'エラーが発生しました',
+          '再生中にエラーが発生しました。もう一度お試しください'
         );
-        return;
+      } finally {
+        isBusyRef.current = false;
       }
-      throw error;
-    }
-  }, [pickAudioFile, practicePlaybackController]);
+    },
+    [openAppSettings]
+  );
 
-  const handlePracticePlayPause = useCallback(async () => {
-    if (playbackState.status === 'playing') {
-      await practicePlaybackController.pause();
-    } else {
-      await practicePlaybackController.play();
-    }
-  }, [playbackState.status, practicePlaybackController]);
+  const handleSelectPracticeFile = useCallback(
+    () =>
+      runAction(async () => {
+        const fileUri = await pickAudioFile();
+        if (!fileUri) return;
+
+        const track = await practicePlaybackController.load(fileUri);
+        setPracticeWaveform(track.waveform);
+      }),
+    [runAction, pickAudioFile, practicePlaybackController]
+  );
+
+  const handlePracticePlayPause = useCallback(
+    () =>
+      runAction(async () => {
+        if (playbackState.status === 'playing') {
+          await practicePlaybackController.pause();
+        } else {
+          await practicePlaybackController.play();
+        }
+      }),
+    [runAction, playbackState.status, practicePlaybackController]
+  );
 
   const handleSeekBack = useCallback(
-    () => practicePlaybackController.seekBy(-SEEK_STEP_MS),
-    [practicePlaybackController]
+    () =>
+      runAction(() => practicePlaybackController.seekBy(-SEEK_STEP_MS)),
+    [runAction, practicePlaybackController]
   );
 
   const handleSeekForward = useCallback(
-    () => practicePlaybackController.seekBy(SEEK_STEP_MS),
-    [practicePlaybackController]
+    () => runAction(() => practicePlaybackController.seekBy(SEEK_STEP_MS)),
+    [runAction, practicePlaybackController]
   );
 
   const handleSeek = useCallback(
-    (positionMs: number) => practicePlaybackController.seekTo(positionMs),
-    [practicePlaybackController]
+    (positionMs: number) =>
+      runAction(() => practicePlaybackController.seekTo(positionMs)),
+    [runAction, practicePlaybackController]
   );
 
   const handleChangeRate = useCallback(
-    (rate: PlaybackRate) => practicePlaybackController.setPlaybackRate(rate),
-    [practicePlaybackController]
+    (rate: PlaybackRate) =>
+      runAction(() => practicePlaybackController.setPlaybackRate(rate)),
+    [runAction, practicePlaybackController]
   );
 
-  const handleRecordButtonPress = useCallback(async () => {
-    if (recordingState.status === 'recording') {
-      const recording = await recordingController.stopRecording();
-      setRecordingWaveform(recording.waveform);
-      await recordingController.play();
-      return;
-    }
+  const handleRecordButtonPress = useCallback(
+    () =>
+      runAction(async () => {
+        if (recordingState.status === 'recording') {
+          const recording = await recordingController.stopRecording();
+          setRecordingWaveform(recording.waveform);
+          await recordingController.play();
+          return;
+        }
 
-    // 録音ボタン押下時は練習音声を必ず一時停止する。
-    // 両方が同時に再生されるとリピーティング練習の妨げになるため。
-    if (playbackState.status === 'playing') {
-      await practicePlaybackController.pause();
-    }
+        // 録音ボタン押下時は練習音声を必ず一時停止する。
+        // 両方が同時に再生されるとリピーティング練習の妨げになるため。
+        if (playbackState.status === 'playing') {
+          await practicePlaybackController.pause();
+        }
 
-    try {
-      await recordingController.startRecording();
-    } catch (error) {
-      if (error instanceof PermissionDeniedError) {
-        Alert.alert('マイクへのアクセスが許可されていません', undefined, [
-          { text: 'キャンセル', style: 'cancel' },
-          { text: '設定を開く', onPress: () => void openAppSettings() },
-        ]);
-        return;
-      }
-      throw error;
-    }
-  }, [
-    recordingState.status,
-    playbackState.status,
-    recordingController,
-    practicePlaybackController,
-    openAppSettings,
-  ]);
+        await recordingController.startRecording();
+      }),
+    [
+      runAction,
+      recordingState.status,
+      playbackState.status,
+      recordingController,
+      practicePlaybackController,
+    ]
+  );
 
-  const handleRecordingPlayPause = useCallback(async () => {
-    if (recordingState.status === 'playing') {
-      await recordingController.pause();
-    } else {
-      await recordingController.play();
-    }
-  }, [recordingState.status, recordingController]);
+  const handleRecordingPlayPause = useCallback(
+    () =>
+      runAction(async () => {
+        if (recordingState.status === 'playing') {
+          await recordingController.pause();
+        } else {
+          await recordingController.play();
+        }
+      }),
+    [runAction, recordingState.status, recordingController]
+  );
 
   return (
     <View testID="main-screen" style={styles.container}>

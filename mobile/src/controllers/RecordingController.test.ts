@@ -7,6 +7,7 @@ import type {
 } from './AudioEngine';
 import type { WaveformService } from '../services/WaveformService';
 import type { WaveformData } from '../types/WaveformData';
+import { AudioLoadError } from '../types/AudioLoadError';
 import { PermissionDeniedError } from '../types/PermissionDeniedError';
 
 const DUMMY_WAVEFORM: WaveformData = { peaks: [0.3], sampleCount: 1 };
@@ -21,14 +22,18 @@ function createFakeRecordingSession(
   };
 }
 
-function createFakePlaybackHandle(): PlaybackHandle {
+function createFakePlaybackHandle(): PlaybackHandle & {
+  unsubscribePosition: ReturnType<typeof vi.fn>;
+} {
+  const unsubscribePosition = vi.fn();
   return {
     play: vi.fn().mockResolvedValue(undefined),
     pause: vi.fn().mockResolvedValue(undefined),
     seekTo: vi.fn().mockResolvedValue(undefined),
     setPlaybackRate: vi.fn().mockResolvedValue(undefined),
     unload: vi.fn().mockResolvedValue(undefined),
-    onPositionChange: vi.fn(() => () => {}),
+    onPositionChange: vi.fn(() => unsubscribePosition),
+    unsubscribePosition,
   };
 }
 
@@ -134,6 +139,24 @@ describe('RecordingController', () => {
         'file://recordings/current.m4a'
       );
     });
+
+    it('正常系: discardCurrent()で前回録音の再生位置購読も解除する', async () => {
+      // Given: 準備
+      const playbackHandle = createFakePlaybackHandle();
+      const audioEngine = createFakeAudioEngine({
+        hasPermission: true,
+        playbackHandle,
+      });
+      const controller = new RecordingController(audioEngine, waveformService);
+      await controller.startRecording();
+      await controller.stopRecording();
+
+      // When: 実行(再度録音開始 → 内部でdiscardCurrent()が呼ばれる)
+      await controller.startRecording();
+
+      // Then: 検証
+      expect(playbackHandle.unsubscribePosition).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('stopRecording', () => {
@@ -164,6 +187,44 @@ describe('RecordingController', () => {
       // When/Then: 実行と検証
       await expect(controller.stopRecording()).rejects.toThrow(
         '録音が開始されていません'
+      );
+    });
+
+    it('正常系: 波形生成がAudioLoadErrorで失敗しても、空の波形でRecordingを返す(自動再生は継続可能)', async () => {
+      // Given: 準備(録音は常に.m4aで保存され、WAV専用デコーダーでは
+      // 波形生成が失敗する既知の制約を想定。architecture.md参照)
+      const audioEngine = createFakeAudioEngine({ hasPermission: true });
+      const controller = new RecordingController(audioEngine, waveformService);
+      vi.mocked(waveformService.generate).mockRejectedValue(
+        new AudioLoadError('波形生成に非対応です', 'file://recordings/current.m4a')
+      );
+      await controller.startRecording();
+
+      // When: 実行
+      const recording = await controller.stopRecording();
+
+      // Then: 検証(録音メタデータ自体は確定し、自動再生できる状態になる)
+      expect(recording.waveform).toEqual({ peaks: [], sampleCount: 0 });
+      expect(recording.durationMs).toBe(5_000);
+      expect(controller.getState()).toMatchObject({
+        status: 'idle',
+        durationMs: 5_000,
+      });
+      await expect(controller.play()).resolves.toBeUndefined();
+    });
+
+    it('異常系: 波形生成がAudioLoadError以外で失敗した場合は再スローする', async () => {
+      // Given: 準備
+      const audioEngine = createFakeAudioEngine({ hasPermission: true });
+      const controller = new RecordingController(audioEngine, waveformService);
+      vi.mocked(waveformService.generate).mockRejectedValue(
+        new Error('予期しない内部エラー')
+      );
+      await controller.startRecording();
+
+      // When/Then: 実行と検証
+      await expect(controller.stopRecording()).rejects.toThrow(
+        '予期しない内部エラー'
       );
     });
   });

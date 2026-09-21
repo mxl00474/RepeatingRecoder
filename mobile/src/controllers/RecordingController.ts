@@ -6,6 +6,9 @@ import type {
 import type { WaveformService } from '../services/WaveformService';
 import type { Recording } from '../types/Recording';
 import type { RecordingState } from '../types/RecordingState';
+import type { WaveformData } from '../types/WaveformData';
+import { EMPTY_WAVEFORM } from '../types/WaveformData';
+import { AudioLoadError } from '../types/AudioLoadError';
 import { PermissionDeniedError } from '../types/PermissionDeniedError';
 import { generateId } from '../services/generateId';
 
@@ -23,6 +26,7 @@ export class RecordingController {
   private recordingSession: RecordingSession | null = null;
   private unsubscribeDuration: (() => void) | null = null;
   private playbackHandle: PlaybackHandle | null = null;
+  private unsubscribePlaybackPosition: (() => void) | null = null;
   private currentRecording: Recording | null = null;
   private state: RecordingState = {
     status: 'idle',
@@ -73,10 +77,22 @@ export class RecordingController {
     this.unsubscribeDuration = null;
     this.recordingSession = null;
 
-    const waveform = await this.waveformService.generate(
-      fileUri,
-      TARGET_WAVEFORM_SAMPLE_COUNT
-    );
+    let waveform: WaveformData;
+    try {
+      waveform = await this.waveformService.generate(
+        fileUri,
+        TARGET_WAVEFORM_SAMPLE_COUNT
+      );
+    } catch (error) {
+      if (!(error instanceof AudioLoadError)) {
+        throw error;
+      }
+      // 録音は常にexpo-audioの `RecordingPresets.HIGH_QUALITY`(拡張子.m4a)で
+      // 保存されるため、WAVのみ対応の`ExpoAudioDecoder`では波形生成が必ず
+      // 失敗する(既知の制約。architecture.md参照)。録音の再生自体は可能なため、
+      // 波形生成のみの失敗で自動再生フロー全体を止めない。
+      waveform = EMPTY_WAVEFORM;
+    }
 
     const recording: Recording = {
       id: generateId(),
@@ -89,7 +105,9 @@ export class RecordingController {
 
     const { handle } = await this.audioEngine.loadForPlayback(fileUri);
     this.playbackHandle = handle;
-    handle.onPositionChange((positionMs) => this.updateState({ positionMs }));
+    this.unsubscribePlaybackPosition = handle.onPositionChange(
+      (positionMs) => this.updateState({ positionMs })
+    );
 
     this.state = { status: 'idle', positionMs: 0, durationMs };
     this.notify();
@@ -111,6 +129,8 @@ export class RecordingController {
 
   /** 次回録音開始時に内部的に呼ばれる、前回の録音ファイルの破棄。 */
   async discardCurrent(): Promise<void> {
+    this.unsubscribePlaybackPosition?.();
+    this.unsubscribePlaybackPosition = null;
     if (this.playbackHandle) {
       await this.playbackHandle.unload();
       this.playbackHandle = null;

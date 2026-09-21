@@ -3,6 +3,9 @@ import type { WaveformService } from '../services/WaveformService';
 import type { PracticeTrack } from '../types/PracticeTrack';
 import type { PlaybackRate, PlaybackState } from '../types/PlaybackState';
 import { SEEK_STEP_MS } from '../types/PlaybackState';
+import type { WaveformData } from '../types/WaveformData';
+import { EMPTY_WAVEFORM } from '../types/WaveformData';
+import { AudioLoadError } from '../types/AudioLoadError';
 import { generateId } from '../services/generateId';
 
 /** 波形バーの表示本数(`functional-design.md`「アルゴリズム設計」の例に準拠)。 */
@@ -42,10 +45,24 @@ export class PracticePlaybackController {
       this.updateState({ positionMs });
     });
 
-    const waveform = await this.waveformService.generate(
-      fileUri,
-      TARGET_WAVEFORM_SAMPLE_COUNT
-    );
+    let waveform: WaveformData;
+    try {
+      waveform = await this.waveformService.generate(
+        fileUri,
+        TARGET_WAVEFORM_SAMPLE_COUNT
+      );
+    } catch (error) {
+      if (!(error instanceof AudioLoadError)) {
+        // 波形生成以外の予期しない失敗では、確保済みのネイティブリソースを
+        // リークさせないよう明示的に解放してから呼び出し元に伝播する。
+        await this.unloadCurrentHandle();
+        throw error;
+      }
+      // 音声自体の読み込み・再生には成功しているため、波形生成のみの失敗
+      // (例: MP3/M4Aなど`ExpoAudioDecoder`が未対応のコーデック)で
+      // 再生機能全体を止めない。空の波形で処理を継続する。
+      waveform = EMPTY_WAVEFORM;
+    }
 
     this.state = {
       status: 'idle',
