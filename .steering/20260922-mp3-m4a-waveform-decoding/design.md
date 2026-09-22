@@ -130,3 +130,47 @@ mobile/
 ## 将来の拡張性
 
 - 案1(`useAudioSampleListener`)は、`WaveformService`のパフォーマンスが実機で問題になった場合の代替・追加手段として`architecture.md`に記載済みの方針を維持する
+
+---
+
+## 追記(実機検証後): 録音音声の波形生成方式をメータリング方式に変更
+
+上記の設計(案2: `react-native-audio-api`によるファイルデコード)をAndroid実機(PR #10)で検証した結果、**練習音声(ユーザーが端末内から選択したMP3ファイル)は正常に波形表示されたが、録音音声(.m4a)は`FFmpegDecoder::openCodec failed: decoder not found`で波形生成に失敗する**ことが判明した。
+
+### 根本原因の調査
+
+- `RecordingController`から取得したエラーログ: `Failed to open file with FFmpeg decoder: FFmpegDecoder::openCodec failed: decoder not found`
+- `react-native-audio-api`(v0.13.5)が依存する`software-mansion-labs/rn-audio-libs`(v3.1.0)のソースを取得し、Android用`libavcodec.so`の実バイナリを直接ダウンロード・調査した
+  - ビルド設定(`scripts/ffmpeg_setup.sh`)は`--enable-decoder=aac,mp3,flac,alac`でAACデコーダーを明示的に有効化している
+  - 実際のバイナリにも`ff_aac_decoder`シンボルが存在することを`strings`コマンドで確認した(=AACデコーダー自体はライブラリに組み込まれている)
+- にもかかわらず実機でエラーになることから、Androidの`expo-audio`(`RecordingPresets.HIGH_QUALITY`、`outputFormat: 'mpeg4', audioEncoder: 'aac'`)が出力するAAC-in-MP4ストリームが、ffmpegの`mov`デマルチプレクサ上で「aac」とは別の内部コーデックID(LATM/LOASフレーミング等)にマッピングされている可能性が高いと推定した。このコーデックID用のデコーダー(`aac_latm`等)は有効化リストに含まれていない
+- これは`RepeatingRecoder`側のコードでは修正できない、アップストリームライブラリのFFmpegビルド構成の制約と判断し、`software-mansion/react-native-audio-api`にissueとして報告した
+
+### 変更後の設計(録音音声のみ)
+
+```
+RecordingController.stopRecording()
+  └─ recordingSession.stop() → { fileUri, durationMs, amplitudes }
+       └─ ExpoAudioEngine: 録音中 100ms間隔で recorder.getStatus().metering (dBFS) をポーリング
+            └─ meteringToAmplitude(db) で線形振幅値(0.0〜1.0)に変換 [新規・純粋関数]
+  └─ WaveformService.generateFromAmplitudes(amplitudes, targetSampleCount) [新規・同期メソッド]
+       (ファイルデコードを伴わないため失敗しない。既存のdownsample/normalizeロジックを再利用)
+```
+
+練習音声側は当初設計(`react-native-audio-api`によるファイルデコード)のまま変更していない。`AudioEngine.RecordingSession.stop()`の戻り値に`amplitudes: number[]`を追加し、`RecordingController`は`WaveformService.generate()`(ファイルデコード)ではなく`generateFromAmplitudes()`(振幅データから直接生成)を呼ぶように変更した。
+
+### 追加・変更したファイル
+
+- `mobile/src/services/meteringAmplitude.ts`(新規・純粋関数): dBFS → 線形振幅(0.0〜1.0)変換
+- `mobile/src/services/meteringAmplitude.test.ts`(新規)
+- `mobile/src/services/WaveformService.ts`(修正): `generateFromAmplitudes()`を追加
+- `mobile/src/controllers/AudioEngine.ts`(修正): `RecordingSession.stop()`の戻り値に`amplitudes`を追加
+- `mobile/src/controllers/ExpoAudioEngine.ts`(修正): `isMeteringEnabled: true`指定、`recorder.getStatus()`のポーリングによる振幅収集
+- `mobile/src/controllers/RecordingController.ts`(修正): `generateFromAmplitudes()`を使うよう変更、ファイルデコード失敗時のフォールバック処理(`AudioLoadError`捕捉・`console.warn`)を削除(発生しなくなったため)
+
+### テスト戦略の追加
+
+- `meteringAmplitude.ts`: 0dB→1.0、-20dB→0.1、-160dB/-Infinity/NaN→0付近、正のdB値は1.0にクランプ、という境界値を単体テストで検証
+- `WaveformService.generateFromAmplitudes()`: 既存の`generate()`と同様の観点(通常ケース・空配列)を同期メソッドとして検証
+- `RecordingController.test.ts`: `waveformService.generateFromAmplitudes`が録音セッションの`amplitudes`で呼ばれ、`generate`(ファイルデコード)が呼ばれないことを検証。ファイルデコード失敗を想定した`AudioLoadError`関連のテストは、その失敗経路自体が存在しなくなったため削除した
+- `ExpoAudioEngine.ts`は既存方針どおり実機なしでは検証できないネイティブ配線コードとしてvitestのカバレッジ対象外を維持(変更なし)

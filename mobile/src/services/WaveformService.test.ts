@@ -88,4 +88,36 @@ describe('WaveformService', () => {
       ).rejects.toMatchObject({ fileUri: 'file://missing.mp3' });
     });
   });
+
+  describe('generateFromAmplitudes', () => {
+    it('通常ケース: 振幅データから指定本数のピークデータを同期的に生成する', () => {
+      // Given: 準備
+      const rawAmplitudes = Array.from({ length: 1500 }, (_, i) =>
+        Math.abs(Math.sin(i))
+      );
+      const service = new WaveformService(mockDecoder);
+
+      // When: 実行
+      const result = service.generateFromAmplitudes(rawAmplitudes, 150);
+
+      // Then: 検証
+      expect(result.peaks).toHaveLength(150);
+      expect(result.sampleCount).toBe(150);
+      expect(Math.max(...result.peaks)).toBeCloseTo(1.0, 5);
+      expect(mockDecoder.decode).not.toHaveBeenCalled();
+    });
+
+    it('境界値: 空配列の場合はすべて0のピーク配列を返す', () => {
+      // Given: 準備(録音開始直後の停止等でメータリング値が1件も
+      // 収集できなかったケースを想定)
+      const service = new WaveformService(mockDecoder);
+
+      // When: 実行
+      const result = service.generateFromAmplitudes([], 150);
+
+      // Then: 検証
+      expect(result.peaks).toHaveLength(150);
+      expect(result.peaks.every((p) => p === 0)).toBe(true);
+    });
+  });
 });

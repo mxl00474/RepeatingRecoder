@@ -15,7 +15,13 @@ export interface PlaybackHandle {
 
 /** 録音中のセッションを操作するためのハンドル。 */
 export interface RecordingSession {
-  stop(): Promise<{ fileUri: string; durationMs: number }>;
+  /**
+   * 録音を停止し、ファイルURI・経過時間に加えて録音中に収集した振幅データ
+   * (0.0〜1.0、リアルタイムメータリング由来)を返す。録音音声(.m4a)は
+   * ファイルデコード方式だとAndroidでデコード失敗する既知の制約があるため
+   * (Issue #3参照)、波形はこの振幅データから生成する。
+   */
+  stop(): Promise<{ fileUri: string; durationMs: number; amplitudes: number[] }>;
   /** 録音経過時間の変化を購読する。戻り値は購読解除関数。 */
   onDurationChange(listener: (durationMs: number) => void): () => void;
 }

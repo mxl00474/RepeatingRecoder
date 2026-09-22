@@ -6,9 +6,6 @@ import type {
 import type { WaveformService } from '../services/WaveformService';
 import type { Recording } from '../types/Recording';
 import type { RecordingState } from '../types/RecordingState';
-import type { WaveformData } from '../types/WaveformData';
-import { EMPTY_WAVEFORM } from '../types/WaveformData';
-import { AudioLoadError } from '../types/AudioLoadError';
 import { PermissionDeniedError } from '../types/PermissionDeniedError';
 import { TrackNotLoadedError } from '../types/TrackNotLoadedError';
 import { generateId } from '../services/generateId';
@@ -80,31 +77,20 @@ export class RecordingController {
       throw new Error('録音が開始されていません');
     }
 
-    const { fileUri, durationMs } = await this.recordingSession.stop();
+    const { fileUri, durationMs, amplitudes } =
+      await this.recordingSession.stop();
     this.unsubscribeDuration?.();
     this.unsubscribeDuration = null;
     this.recordingSession = null;
 
-    let waveform: WaveformData;
-    try {
-      waveform = await this.waveformService.generate(
-        fileUri,
-        TARGET_WAVEFORM_SAMPLE_COUNT
-      );
-    } catch (error) {
-      if (!(error instanceof AudioLoadError)) {
-        throw error;
-      }
-      // 録音音声(常にexpo-audioの`RecordingPresets.HIGH_QUALITY`、拡張子.m4a)の
-      // 波形生成が失敗した場合。原因の切り分け(実機でのデコード失敗の詳細)が
-      // できるよう、Issue #3対応でエラー内容をログに残すようにした。録音の
-      // 再生自体は可能なため、波形生成のみの失敗で自動再生フロー全体を止めない。
-      console.warn(
-        `録音音声の波形生成に失敗しました: ${fileUri}`,
-        error.cause ?? error
-      );
-      waveform = EMPTY_WAVEFORM;
-    }
+    // 録音音声(.m4a)はファイルデコード方式だとAndroidでAAC系コーデックの
+    // 一部がデコードに失敗する既知の制約があるため(Issue #3、実機検証で
+    // 判明)、録音中に収集した振幅データから直接波形を生成する(ファイル
+    // デコードを伴わないため失敗しない)。
+    const waveform = this.waveformService.generateFromAmplitudes(
+      amplitudes,
+      TARGET_WAVEFORM_SAMPLE_COUNT
+    );
 
     const recording: Recording = {
       id: generateId(),

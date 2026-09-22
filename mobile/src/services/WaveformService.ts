@@ -62,4 +62,17 @@ export class WaveformService {
     const peaks = normalize(downsample(rawAmplitudes, targetSampleCount));
     return { peaks, sampleCount: peaks.length };
   }
+
+  /**
+   * 既に取得済みの振幅データ(録音中のリアルタイムメータリング値等)から
+   * `WaveformData` を生成する。ファイルデコードを伴わないため同期的に実行できる
+   * (`ExpoAudioDecoder`を経由しない録音音声側の波形生成で使用。Issue #3参照)。
+   */
+  generateFromAmplitudes(
+    rawAmplitudes: number[],
+    targetSampleCount: number
+  ): WaveformData {
+    const peaks = normalize(downsample(rawAmplitudes, targetSampleCount));
+    return { peaks, sampleCount: peaks.length };
+  }
 }

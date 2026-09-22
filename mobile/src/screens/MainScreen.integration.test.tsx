@@ -29,7 +29,9 @@ function createFakeRecordingSession(
   durationMs: number
 ): RecordingSession {
   return {
-    stop: vi.fn().mockResolvedValue({ fileUri, durationMs }),
+    stop: vi
+      .fn()
+      .mockResolvedValue({ fileUri, durationMs, amplitudes: [0.2, 0.6, 0.3] }),
     onDurationChange: vi.fn(() => () => {}),
   };
 }

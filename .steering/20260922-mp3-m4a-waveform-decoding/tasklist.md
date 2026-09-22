@@ -61,6 +61,36 @@
 - [x] `.steering/20260921-product-requirement-mvp/requirements.md`「スコープ外」節のMP3/M4A波形表示に関する記述に、本対応で解消した旨の注記を追加する
 - [x] 実装後の振り返り(このファイルの下部に記録)
 
+## フェーズ6: 実機検証で判明した録音音声側の問題への対応(PR #10レビュー)
+
+PR #10を実機(Android)でテストした結果、練習音声は正常に波形表示されたが、録音音声(.m4a)は`FFmpegDecoder::openCodec failed: decoder not found`で波形生成に失敗することが判明した。詳細調査の結果、`react-native-audio-api`のFFmpegビルド構成に起因するアップストリームの制約と判断し、録音音声のみメータリング方式に変更した(`design.md`「追記(実機検証後)」参照)。
+
+- [x] エラーの原因調査
+  - [x] `RecordingController`の波形生成失敗時にエラー内容を`console.warn`で出力するよう修正(原因切り分けのため)
+  - [x] ユーザーに実機での再現・ログ提供を依頼し、実際のエラーメッセージを確認
+  - [x] `react-native-audio-api`/`rn-audio-libs`のソース・実バイナリを取得し根本原因を特定(FFmpegビルドにaacデコーダーは含まれるが、Android録音のAAC-in-MP4ストリームが別のコーデックIDにマッピングされている可能性が高いと推定)
+- [x] 録音音声の波形生成方式をメータリング方式に変更する
+  - [x] `mobile/src/services/meteringAmplitude.ts`(dBFS→線形振幅変換の純粋関数)を実装
+  - [x] `mobile/src/services/meteringAmplitude.test.ts`を実装
+  - [x] `mobile/src/services/WaveformService.ts`に`generateFromAmplitudes()`を追加
+  - [x] `mobile/src/controllers/AudioEngine.ts`の`RecordingSession.stop()`に`amplitudes`を追加
+  - [x] `mobile/src/controllers/ExpoAudioEngine.ts`で`isMeteringEnabled: true`指定・`recorder.getStatus()`ポーリングによる振幅収集を実装
+  - [x] `mobile/src/controllers/RecordingController.ts`を`generateFromAmplitudes()`使用に変更し、不要になったファイルデコード失敗時のフォールバック処理を削除
+- [x] 既存テストの更新
+  - [x] `RecordingController.test.ts`: ファイルデコード失敗系のテストを削除し、`generateFromAmplitudes`呼び出しの検証に置き換え
+  - [x] `MainScreen.integration.test.tsx`: フェイクの`RecordingSession.stop()`に`amplitudes`を追加
+  - [x] `WaveformService.test.ts`: `generateFromAmplitudes`のテストを追加
+- [x] 品質チェック
+  - [x] `npm test`(14ファイル・97テスト全成功)
+  - [x] `npm run lint`
+  - [x] `npm run typecheck`
+  - [x] `npm run build`
+  - [x] `npm run test:coverage`(全体99.83% stmts / 98.08% branch。閾値80%達成)
+- [x] ドキュメント更新
+  - [x] `docs/design/architecture.md`の波形生成方式の説明を練習音声/録音音声で分けて更新し、根本原因調査の詳細を追記
+  - [x] `design.md`に「追記(実機検証後)」セクションを追加
+- [x] ~~アップストリームへのissue報告(`software-mansion/react-native-audio-api`)をClaude Codeが直接実行~~(技術的理由により実施不可: このセッションのGitHub認証情報は`mxl00474/RepeatingRecoder`にのみスコープされており、無関係な外部リポジトリへのissue作成権限がない(`software-mansion/react-native-audio-api`へのAPIアクセスは403)。代わりに、ユーザーが手動で投稿できるissue本文案を作成してユーザーに提供した)
+
 ---
 
 ## 実装後の振り返り
