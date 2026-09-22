@@ -1,4 +1,47 @@
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, TouchableOpacity, StyleSheet } from 'react-native';
+import Svg, { Path, Rect } from 'react-native-svg';
+
+const ICON_SIZE = 26;
+const ICON_COLOR = '#37474f';
+
+/** 再生アイコン(▶)。Unicode文字は端末のフォントによって字形内で上下中央に
+ * 描画されないことがある(Galaxy Fold7の展開画面で顕著に確認された)ため、
+ * SVGで自前描画し全端末で確実に中央揃えにする(マイクアイコンと同じ方針)。 */
+function PlayIcon({ color }: { color: string }) {
+  return (
+    <Svg width={ICON_SIZE} height={ICON_SIZE} viewBox="0 0 24 24">
+      <Path d="M7 5L7 19L19 12Z" fill={color} />
+    </Svg>
+  );
+}
+
+/** 一時停止アイコン(||)。 */
+function PauseIcon({ color }: { color: string }) {
+  return (
+    <Svg width={ICON_SIZE} height={ICON_SIZE} viewBox="0 0 24 24">
+      <Rect x={6} y={5} width={4} height={14} rx={1} fill={color} />
+      <Rect x={14} y={5} width={4} height={14} rx={1} fill={color} />
+    </Svg>
+  );
+}
+
+/** 早戻しアイコン(◀◀)。 */
+function RewindIcon({ color }: { color: string }) {
+  return (
+    <Svg width={ICON_SIZE} height={ICON_SIZE} viewBox="0 0 24 24">
+      <Path d="M20 5L20 19L12 12ZM12 5L12 19L4 12Z" fill={color} />
+    </Svg>
+  );
+}
+
+/** 早送りアイコン(▶▶)。 */
+function FastForwardIcon({ color }: { color: string }) {
+  return (
+    <Svg width={ICON_SIZE} height={ICON_SIZE} viewBox="0 0 24 24">
+      <Path d="M4 5L4 19L12 12ZM12 5L12 19L20 12Z" fill={color} />
+    </Svg>
+  );
+}
 
 export interface TransportControlsProps {
   isPlaying: boolean;
@@ -47,7 +90,7 @@ export function TransportControls({
         style={[styles.button, disabled && styles.buttonDisabled]}
         onPress={onSeekBack}
       >
-        <Text style={styles.icon}>◀◀</Text>
+        <RewindIcon color={ICON_COLOR} />
       </TouchableOpacity>
       <TouchableOpacity
         testID={`${idPrefix}play-pause-button`}
@@ -64,9 +107,11 @@ export function TransportControls({
         ]}
         onPress={onPlayPause}
       >
-        <Text style={[styles.icon, styles.playIcon]}>
-          {isPlaying ? '||' : '▶'}
-        </Text>
+        {isPlaying ? (
+          <PauseIcon color="#ffffff" />
+        ) : (
+          <PlayIcon color="#ffffff" />
+        )}
       </TouchableOpacity>
       <TouchableOpacity
         testID={`${idPrefix}seek-forward-button`}
@@ -76,7 +121,7 @@ export function TransportControls({
         style={[styles.button, disabled && styles.buttonDisabled]}
         onPress={onSeekForward}
       >
-        <Text style={styles.icon}>▶▶</Text>
+        <FastForwardIcon color={ICON_COLOR} />
       </TouchableOpacity>
     </View>
   );
@@ -110,13 +155,5 @@ const styles = StyleSheet.create({
     opacity: 0.35,
     shadowOpacity: 0,
     elevation: 0,
-  },
-  icon: {
-    fontSize: 26,
-    color: '#37474f',
-    fontWeight: 'bold',
-  },
-  playIcon: {
-    color: '#ffffff',
   },
 });
