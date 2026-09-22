@@ -4,14 +4,12 @@ import type {
   RecordingSession,
 } from './AudioEngine';
 import type { WaveformService } from '../services/WaveformService';
+import { TARGET_WAVEFORM_SAMPLE_COUNT } from '../services/WaveformService';
 import type { Recording } from '../types/Recording';
 import type { RecordingState } from '../types/RecordingState';
 import { PermissionDeniedError } from '../types/PermissionDeniedError';
 import { TrackNotLoadedError } from '../types/TrackNotLoadedError';
 import { generateId } from '../services/generateId';
-
-/** 波形バーの表示本数(`PracticePlaybackController` と同一値)。 */
-const TARGET_WAVEFORM_SAMPLE_COUNT = 150;
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);

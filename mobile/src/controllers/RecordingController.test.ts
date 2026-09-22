@@ -6,6 +6,7 @@ import type {
   RecordingSession,
 } from './AudioEngine';
 import type { WaveformService } from '../services/WaveformService';
+import { TARGET_WAVEFORM_SAMPLE_COUNT } from '../services/WaveformService';
 import type { WaveformData } from '../types/WaveformData';
 import { PermissionDeniedError } from '../types/PermissionDeniedError';
 import { TrackNotLoadedError } from '../types/TrackNotLoadedError';
@@ -224,7 +225,7 @@ describe('RecordingController', () => {
       // Then: 検証
       expect(waveformService.generateFromAmplitudes).toHaveBeenCalledWith(
         [0.1, 0.9, 0.4],
-        150
+        TARGET_WAVEFORM_SAMPLE_COUNT
       );
       expect(waveformService.generate).not.toHaveBeenCalled();
       expect(recording.waveform).toEqual(DUMMY_WAVEFORM);

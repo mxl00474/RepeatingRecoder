@@ -91,6 +91,26 @@ PR #10を実機(Android)でテストした結果、練習音声は正常に波�
   - [x] `design.md`に「追記(実機検証後)」セクションを追加
 - [x] ~~アップストリームへのissue報告(`software-mansion/react-native-audio-api`)をClaude Codeが直接実行~~(技術的理由により実施不可: このセッションのGitHub認証情報は`mxl00474/RepeatingRecoder`にのみスコープされており、無関係な外部リポジトリへのissue作成権限がない(`software-mansion/react-native-audio-api`へのAPIアクセスは403)。代わりに、ユーザーが手動で投稿できるissue本文案を作成してユーザーに提供した)
 
+## フェーズ7: 波形の左圧縮バグ修正・サンプリング数見直し(PR #10レビュー続き)
+
+フェーズ6の修正後、実機で「波形が録音時間全体に対して先頭側に圧縮されて見える」との報告があり、さらに「サンプリング数(150)を増やせないか」との要望があった。
+
+- [x] 波形の左圧縮バグの調査・修正
+  - [x] `WaveformService.downsample()`が固定バケットサイズ方式のため、生データの要素数が`targetSampleCount`より少ない場合に先頭側のバケットにしか値が入らない潜在バグを特定(ファイルデコード方式では顕在化しないが、メータリング方式のような疎なデータで顕在化)
+  - [x] 各バケットの範囲を生データ全体に対する比率で決定する方式に変更(要素数の多寡によらず全バケットに均等分配)
+  - [x] 再現テストを追加(`WaveformService.test.ts`: 疎なデータでも末尾付近に値が存在することを検証)
+- [x] サンプリング数の見直し(150→1000)とパフォーマンストレードオフの説明
+  - [x] `WaveformView.tsx`がサンプル数分のSVG `<Rect>`を描画し、かつ再生位置更新(100ms間隔)のたびに全バーを再生成している点を調査し、ユーザーに影響を説明
+  - [x] ユーザーの承認を得て1000に決定、あわせて波形バーのメモ化对応も承認を得た
+  - [x] `TARGET_WAVEFORM_SAMPLE_COUNT`を`WaveformService.ts`にエクスポートする共有定数として一本化(`PracticePlaybackController.ts`/`RecordingController.ts`の重複定義を解消)し、値を1000に変更
+  - [x] `WaveformView.tsx`: 波形バー(`<Rect>`群)を`WaveformBars`として切り出し`React.memo`化。`positionMs`変化時は位置バー(`<Line>`)のみ再レンダリングされ、波形バーは`peaks`/`barGap`/`color`が変わらない限り再生成されない
+- [x] 品質チェック
+  - [x] `npm test`(14ファイル・99テスト全成功)
+  - [x] `npm run lint`
+  - [x] `npm run typecheck`
+  - [x] `npm run build`
+  - [x] `npm run test:coverage`(全体99.83% stmts / 98.09% branch。閾値80%達成)
+
 ---
 
 ## 実装後の振り返り

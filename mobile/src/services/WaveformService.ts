@@ -3,6 +3,13 @@ import type { WaveformData } from '../types/WaveformData';
 import { AudioLoadError } from '../types/AudioLoadError';
 
 /**
+ * 波形バーの表示本数(`PracticePlaybackController`/`RecordingController`共通)。
+ * 増やすほど波形の解像度は上がるが、`WaveformView`はこの本数分のSVG要素を
+ * 描画するため描画負荷とのトレードオフがある(PR #10レビュー参照)。
+ */
+export const TARGET_WAVEFORM_SAMPLE_COUNT = 1000;
+
+/**
  * 生の振幅データを目標本数のバケットに分割し、各バケット内の最大振幅値を
  * 代表値として採用する(ピーク抽出方式。`functional-design.md`「アルゴリズム
  * 設計」参照)。
