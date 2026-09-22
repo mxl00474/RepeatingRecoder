@@ -6,8 +6,8 @@ import type {
   RecordingSession,
 } from './AudioEngine';
 import type { WaveformService } from '../services/WaveformService';
+import { TARGET_WAVEFORM_SAMPLE_COUNT } from '../services/WaveformService';
 import type { WaveformData } from '../types/WaveformData';
-import { AudioLoadError } from '../types/AudioLoadError';
 import { PermissionDeniedError } from '../types/PermissionDeniedError';
 import { TrackNotLoadedError } from '../types/TrackNotLoadedError';
 
@@ -15,10 +15,11 @@ const DUMMY_WAVEFORM: WaveformData = { peaks: [0.3], sampleCount: 1 };
 
 function createFakeRecordingSession(
   fileUri: string,
-  durationMs: number
+  durationMs: number,
+  amplitudes: number[] = [0.1, 0.5, 0.2]
 ): RecordingSession {
   return {
-    stop: vi.fn().mockResolvedValue({ fileUri, durationMs }),
+    stop: vi.fn().mockResolvedValue({ fileUri, durationMs, amplitudes }),
     onDurationChange: vi.fn(() => () => {}),
   };
 }
@@ -77,6 +78,7 @@ function createFakeAudioEngine(options: {
 function createFakeWaveformService(): WaveformService {
   return {
     generate: vi.fn().mockResolvedValue(DUMMY_WAVEFORM),
+    generateFromAmplitudes: vi.fn().mockReturnValue(DUMMY_WAVEFORM),
   } as unknown as WaveformService;
 }
 
@@ -200,42 +202,34 @@ describe('RecordingController', () => {
       );
     });
 
-    it('正常系: 波形生成がAudioLoadErrorで失敗しても、空の波形でRecordingを返す(自動再生は継続可能)', async () => {
-      // Given: 準備(録音は常に.m4aで保存され、WAV専用デコーダーでは
-      // 波形生成が失敗する既知の制約を想定。architecture.md参照)
-      const audioEngine = createFakeAudioEngine({ hasPermission: true });
-      const controller = new RecordingController(audioEngine, waveformService);
-      vi.mocked(waveformService.generate).mockRejectedValue(
-        new AudioLoadError('波形生成に非対応です', 'file://recordings/current.m4a')
+    it('正常系: 録音セッションが収集した振幅データから波形を生成する(ファイルデコードは行わない)', async () => {
+      // Given: 準備(録音は常に.m4aで保存され、react-native-audio-apiの
+      // ファイルデコード方式だとAndroidでAAC系コーデックの一部が失敗する
+      // 既知の制約があるため、録音中のメータリング値から波形を生成する。
+      // architecture.md参照)
+      const recordingSession = createFakeRecordingSession(
+        'file://recordings/current.m4a',
+        5_000,
+        [0.1, 0.9, 0.4]
       );
+      const audioEngine = createFakeAudioEngine({
+        hasPermission: true,
+        recordingSession,
+      });
+      const controller = new RecordingController(audioEngine, waveformService);
       await controller.startRecording();
 
       // When: 実行
       const recording = await controller.stopRecording();
 
-      // Then: 検証(録音メタデータ自体は確定し、自動再生できる状態になる)
-      expect(recording.waveform).toEqual({ peaks: [], sampleCount: 0 });
+      // Then: 検証
+      expect(waveformService.generateFromAmplitudes).toHaveBeenCalledWith(
+        [0.1, 0.9, 0.4],
+        TARGET_WAVEFORM_SAMPLE_COUNT
+      );
+      expect(waveformService.generate).not.toHaveBeenCalled();
+      expect(recording.waveform).toEqual(DUMMY_WAVEFORM);
       expect(recording.durationMs).toBe(5_000);
-      expect(controller.getState()).toMatchObject({
-        status: 'idle',
-        durationMs: 5_000,
-      });
-      await expect(controller.play()).resolves.toBeUndefined();
-    });
-
-    it('異常系: 波形生成がAudioLoadError以外で失敗した場合は再スローする', async () => {
-      // Given: 準備
-      const audioEngine = createFakeAudioEngine({ hasPermission: true });
-      const controller = new RecordingController(audioEngine, waveformService);
-      vi.mocked(waveformService.generate).mockRejectedValue(
-        new Error('予期しない内部エラー')
-      );
-      await controller.startRecording();
-
-      // When/Then: 実行と検証
-      await expect(controller.stopRecording()).rejects.toThrow(
-        '予期しない内部エラー'
-      );
     });
   });
 

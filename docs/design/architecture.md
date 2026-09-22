@@ -24,6 +24,7 @@
 | **expo-audio** (採用) | ~57.0.5 | 音声の再生(速度変更・シーク含む)・録音 | 詳細は下記「音声再生・録音ライブラリの選定調査」を参照 |
 | expo-document-picker | ~57.0.2 | 練習用音声ファイルの選択(PRD「端末内の音声ファイルを選択して読み込める」) | Expo公式のファイル選択API |
 | expo-file-system | ~57.0.7 | 録音ファイルの削除(使い捨て仕様)、WAV波形デコード時のバイト列読み取り | `File` クラスの `bytes()`/`delete()` を利用 |
+| **react-native-audio-api** (採用) | ^0.13.5 | MP3/M4A(圧縮コーデック)のPCMデコード(波形生成用) | Issue #3対応。詳細は下記「音声再生・録音ライブラリの選定調査」内「MP3/M4A波形デコード方式の選定」を参照 |
 | react-native-svg | 15.15.4 | 波形の描画 | ネイティブSVGレンダリングにより、間引き済み波形データを軽量に描画できる |
 | React Hooks (標準) + Context API | React Native同梱 | アプリ内状態管理(再生状態・録音状態) | MVPで管理する状態は限定的(再生系・録音系の2系統)であり、Redux等の外部状態管理ライブラリを導入するコストに見合わないため |
 | Vitest | ^2.0.0 | ユニット/統合テスト | プロジェクト標準(CLAUDE.md記載)。`react-native`/`react-native-svg` はテスト実行時のみ軽量モックにエイリアス差し替え、コンポーネントの描画検証には(React Native Testing Libraryではなく)`react-test-renderer` を使用する。CLIサンドボックス環境でのMetro/Jestツールチェーン非依存の技術的制約による判断。詳細は `.steering/20260921-product-requirement-mvp/design.md`「技術的判断」参照 |
@@ -67,7 +68,15 @@ React Native 0.76以降はNew Architectureがデフォルト有効(0.82以降は
 
 **波形生成方式の決定**: 機能設計書で設計した「ファイルデコード→間引き」方式(`WaveformService`)を正式採用する。`expo-audio`の`isMeteringEnabled`/`useAudioSampleListener`によるリアルタイム振幅取得は、実装後に`WaveformService`のパフォーマンスやUXが問題になった場合にのみ、代替・追加手段として検討する(実装をブロックする事前調査は行わない。まず動くものを作ることを優先する)。
 
-**実装済みの波形デコーダー(`ExpoAudioDecoder`)の制約**: `expo-file-system`でファイルバイト列を読み取り自前でパースする方式のため、非圧縮PCM形式であるWAVのみ対応する(`services/wavPcmParser.ts`)。MP3/M4A(圧縮コーデック)はサンプル単位のデコードに専用のネイティブデコーダーが必要であり、MVPのスコープ(CLIサンドボックス環境・実機検証なしでの実装)では未対応。ただし**再生自体(読み込み・再生・シーク・速度変更)はMP3/M4Aも含めexpo-audioが正しく処理する**ため、`PracticePlaybackController`/`RecordingController`は波形生成が失敗しても空の波形にフォールバックして処理を継続し、PRDのP0要件(MP3/WAV/M4Aの読み込み・再生)自体は満たす設計としている。MP3/M4Aの波形表示対応はP1で検討する。
+**実装済みの波形生成方式(練習音声)**: WAV(非圧縮PCM)は`expo-file-system`でファイルバイト列を読み取り自前でパースする(`services/wavPcmParser.ts`)。MP3/M4A(圧縮コーデック)は専用ライブラリ**`react-native-audio-api`**(Software Mansion製)の`decodeAudioData`でPCM(`AudioBuffer`、内部でFFmpegデコード)にデコードし、`services/pcmAmplitudeExtractor.ts`で振幅データに変換する(Issue #3対応、`.steering/20260922-mp3-m4a-waveform-decoding/`参照)。実機検証(ユーザーが端末内から選択したMP3ファイル)で正常に波形表示されることを確認済み。
+
+**実装済みの波形生成方式(録音音声)**: 録音(常に`expo-audio`の`RecordingPresets.HIGH_QUALITY`、拡張子`.m4a`)は上記のファイルデコード方式ではなく、**録音中のリアルタイムメータリング値**から波形を生成する方式を採用している。理由は下記「録音音声のみ方式を変更した理由」参照。`expo-audio`の`AudioRecorder`に`isMeteringEnabled: true`を指定し、録音中`recorder.getStatus().metering`(dBFS)を100ms間隔でポーリングして`services/meteringAmplitude.ts`で線形振幅値(0.0〜1.0)に変換、`WaveformService.generateFromAmplitudes()`(ファイルデコードを伴わない同期メソッド)で`WaveformData`を生成する。
+
+**MP3/M4A波形デコード方式の選定(Issue #3)**: `expo-audio`の`useAudioSampleListener`/`isMeteringEnabled`によるリアルタイム振幅取得も候補だったが、(1) 再生前に全波形を表示するという要件を満たせず(再生済み範囲しか振幅を取得できない)、(2) Android側で`useAudioSampleListener`が発火しない等の未解決issueが複数存在し信頼性に懸念があったため、練習音声側は不採用とした。`react-native-audio-api`はファイル単位の事前デコードAPIであり、既存の`WaveformService`の「ファイルデコード→間引き」設計をそのまま維持できること、New Architecture対応・Expo Config Plugin提供があることから採用した。Config Pluginは本アプリで不要なバックグラウンド音声再生・フォアグラウンドサービスを`iosBackgroundMode: false`/`androidForegroundService: false`/`androidPermissions: []`で無効化している。
+
+**録音音声のみ方式を変更した理由**: 当初は練習音声と同じくファイルデコード方式(`react-native-audio-api`)を録音音声(.m4a)にも適用する設計だったが、実機(Android)検証で`FFmpegDecoder::openCodec failed: decoder not found`エラーが発生することが判明した。`react-native-audio-api`が使用するFFmpegビルド(`software-mansion-labs/rn-audio-libs` v3.1.0)の設定ファイルは`--enable-decoder=aac,mp3,flac,alac`でAACデコーダーを有効化しており、実際にダウンロードされるバイナリ内にも`ff_aac_decoder`シンボルが存在することをバイナリ解析で確認済みだが、それでも実機ではデコーダーが見つからないエラーになる。原因は、Androidの`expo-audio`(`outputFormat: 'mpeg4', audioEncoder: 'aac'`)が出力するAAC-in-MP4ストリームが、ffmpegの`mov`デマルチプレクサ上で「aac」とは別の内部コーデックID(LATM/LOASフレーミング等、`aac_latm`)にマッピングされ、このライブラリのFFmpegビルドには含まれていない可能性が高いと考えられる(アップストリームライブラリのFFmpegビルド構成の制約であり、`software-mansion/react-native-audio-api`にissueとして報告済み)。ユーザーが選択する練習音声(MP3/M4A)は同じ経路で問題なく動作しているため、これは録音音声固有の問題である。この制約はアプリ側のコードで直接修正できないため、録音音声のみ上記のメータリング方式に変更することで回避した。
+
+**残課題**: 依存追加・デコードロジック・設定変更・メータリング方式への変更はいずれもネットワークアクセスとユニットテストのみで完結するため実装・検証まで完了しているが、New Architecture非互換の有無や、PRDの「波形描画2秒以内」要件の実測、メータリングのポーリング間隔(100ms)が実際の録音時間に対して十分な解像度かの評価は、実機での追加検証が望ましい。
 
 **残課題(実装着手時に確認)**:
 - New Architecture対応について公式ドキュメントに明記がないため、実装着手時に最新READMEで再確認する → 実装時点(2026-09-21、expo-audio ~57.0.5)では明記した非互換情報は見つからなかったが、実機/シミュレータでの動作確認は本セッション(CLIサンドボックス環境)では実施できていない。次回実機検証時に優先的に確認すること

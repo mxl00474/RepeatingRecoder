@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { memo, useCallback, useState } from 'react';
 import {
   View,
   Text,
@@ -27,6 +27,42 @@ export interface WaveformViewProps {
 }
 
 const VIEW_BOX_HEIGHT = 80;
+
+/**
+ * 波形バー本体(`<Rect>`群)。再生位置(`positionMs`)は波形バーの見た目に
+ * 影響しないため、`memo`で`peaks`/`barGap`/`color`が変わらない限り
+ * 再レンダリングをスキップする。位置バーが100ms間隔で更新される
+ * (`ExpoAudioEngine`の`POSITION_UPDATE_INTERVAL_MS`)たびに、サンプル数分の
+ * `<Rect>`をすべて作り直すコストを避けるための最適化(サンプル数を
+ * 増やした際の描画負荷抑制、PR #10レビュー参照)。
+ */
+const WaveformBars = memo(function WaveformBars({
+  peaks,
+  barGap,
+  color,
+}: {
+  peaks: number[];
+  barGap: number;
+  color: string;
+}) {
+  return (
+    <>
+      {peaks.map((peak, index) => {
+        const barHeight = Math.max(peak * VIEW_BOX_HEIGHT, 1);
+        return (
+          <Rect
+            key={index}
+            x={index * barGap}
+            y={(VIEW_BOX_HEIGHT - barHeight) / 2}
+            width={Math.max(barGap * 0.6, 0.5)}
+            height={barHeight}
+            fill={color}
+          />
+        );
+      })}
+    </>
+  );
+});
 
 /**
  * 波形データと再生位置を受け取り描画するプレゼンテーショナルコンポーネント
@@ -81,19 +117,7 @@ export function WaveformView({
         viewBox={`0 0 100 ${VIEW_BOX_HEIGHT}`}
         preserveAspectRatio="none"
       >
-        {waveform.peaks.map((peak, index) => {
-          const barHeight = Math.max(peak * VIEW_BOX_HEIGHT, 1);
-          return (
-            <Rect
-              key={index}
-              x={index * barGap}
-              y={(VIEW_BOX_HEIGHT - barHeight) / 2}
-              width={Math.max(barGap * 0.6, 0.5)}
-              height={barHeight}
-              fill={color}
-            />
-          );
-        })}
+        <WaveformBars peaks={waveform.peaks} barGap={barGap} color={color} />
         <Line
           x1={positionRatio * 100}
           x2={positionRatio * 100}

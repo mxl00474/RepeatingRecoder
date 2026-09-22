@@ -14,6 +14,7 @@ import type {
   RecordingSession,
 } from './AudioEngine';
 import type { PlaybackRate } from '../types/PlaybackState';
+import { meteringToAmplitude } from '../services/meteringAmplitude';
 
 /** 音声のロード完了(durationが確定するまで)を待つ最大時間。 */
 const LOAD_TIMEOUT_MS = 5_000;
@@ -26,6 +27,18 @@ const POLL_INTERVAL_MS = 50;
  * 方式を使うことで、位置バーが更新されない事象を避ける)。
  */
 const POSITION_UPDATE_INTERVAL_MS = 100;
+
+/**
+ * 録音中の振幅値(メータリング)のポーリング間隔。`recordingStatusUpdate`
+ * イベントのペイロード(`RecordingStatus`)にはメータリング値が含まれないため、
+ * `recorder.getStatus()`(`RecorderState.metering`)を定期的にポーリングする。
+ *
+ * 波形バーの本数(`TARGET_WAVEFORM_SAMPLE_COUNT`)をいくら増やしても、
+ * 元となる振幅データの点数がこの間隔で決まる(例: 100msだと5秒の録音で
+ * 約50点しか取得できない)ため、短い録音の波形が粗く見える原因になっていた
+ * (PR #10レビュー)。間隔を短縮し、実データの解像度自体を上げる。
+ */
+const METERING_POLL_INTERVAL_MS = 10;
 
 async function waitUntilLoaded(player: AudioPlayer): Promise<void> {
   const startedAt = Date.now();
@@ -115,11 +128,24 @@ export class ExpoAudioEngine implements AudioEngine {
       allowsRecording: true,
       playsInSilentMode: true,
     });
-    const recorder = new AudioModule.AudioRecorder(
-      RecordingPresets.HIGH_QUALITY
-    );
+    const recorder = new AudioModule.AudioRecorder({
+      ...RecordingPresets.HIGH_QUALITY,
+      isMeteringEnabled: true,
+    });
     await recorder.prepareToRecordAsync();
     recorder.record();
+
+    // 録音音声(.m4a)はファイルデコード方式だとAndroidでAAC系コーデックの
+    // 一部がデコードに失敗する既知の制約があるため(Issue #3、実機検証で
+    // 判明)、録音中のメータリング値(`recorder.getStatus().metering`)を
+    // ポーリングして波形用の振幅データを収集しておく。
+    const amplitudes: number[] = [];
+    const meteringIntervalId = setInterval(() => {
+      const { metering } = recorder.getStatus();
+      if (typeof metering === 'number') {
+        amplitudes.push(meteringToAmplitude(metering));
+      }
+    }, METERING_POLL_INTERVAL_MS);
 
     return {
       stop: async () => {
@@ -129,9 +155,11 @@ export class ExpoAudioEngine implements AudioEngine {
         // コントロールの表示判定(`hasRecording`)が成立しなくなる。
         const durationMs = Math.round(recorder.currentTime * 1000);
         await recorder.stop();
+        clearInterval(meteringIntervalId);
         return {
           fileUri: recorder.uri ?? '',
           durationMs,
+          amplitudes,
         };
       },
       onDurationChange: (listener) => {

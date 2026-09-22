@@ -1,5 +1,6 @@
 import type { AudioEngine, PlaybackHandle } from './AudioEngine';
 import type { WaveformService } from '../services/WaveformService';
+import { TARGET_WAVEFORM_SAMPLE_COUNT } from '../services/WaveformService';
 import type { PracticeTrack } from '../types/PracticeTrack';
 import type { PlaybackRate, PlaybackState } from '../types/PlaybackState';
 import { SEEK_STEP_MS } from '../types/PlaybackState';
@@ -8,9 +9,6 @@ import { EMPTY_WAVEFORM } from '../types/WaveformData';
 import { AudioLoadError } from '../types/AudioLoadError';
 import { TrackNotLoadedError } from '../types/TrackNotLoadedError';
 import { generateId } from '../services/generateId';
-
-/** 波形バーの表示本数(`functional-design.md`「アルゴリズム設計」の例に準拠)。 */
-const TARGET_WAVEFORM_SAMPLE_COUNT = 150;
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
