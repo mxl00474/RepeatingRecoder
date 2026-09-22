@@ -45,7 +45,6 @@ export function PlaybackRateControls({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    justifyContent: 'center',
     gap: 4,
   },
   label: {
@@ -54,6 +53,9 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   rateRow: {
+    // 固定paddingではなく残り縦幅いっぱいに広がる形でボタンの高さを
+    // 決める(親の確保領域が小さい機種でもラベル文字が隠れないように)。
+    flex: 1,
     flexDirection: 'row',
     justifyContent: 'center',
     gap: 8,
@@ -61,7 +63,7 @@ const styles = StyleSheet.create({
   rateButton: {
     flex: 1,
     alignItems: 'center',
-    paddingVertical: 6,
+    justifyContent: 'center',
     borderRadius: 10,
     backgroundColor: '#eef1f4',
   },

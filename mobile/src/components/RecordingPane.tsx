@@ -29,9 +29,10 @@ const POSITION_COLOR = '#e53935';
  *
  * 高さはすべて`flex`比率で指定し、固定pxには頼らない(`PracticePane`と
  * 統一。画面サイズに関わらず必ず1画面に収まるようにするため)。
- * 波形表示エリア:操作パネル表示エリア = 5:3、操作パネル内は録音ボタン:
- * 再生系ボタン = 2:3で固定(録音の有無でボタン位置が動かないよう、
- * 再生系ボタンは録音がない間も常時表示し無効化/グレーアウトするのみとする)。
+ * 波形表示エリア:操作パネル表示エリア = 1:1、操作パネル内は録音ボタン
+ * (メイン操作のため大きめ):再生系ボタン = 3:2で固定(録音の有無でボタン
+ * 位置が動かないよう、再生系ボタンは録音がない間も常時表示し無効化/
+ * グレーアウトするのみとする)。
  */
 export function RecordingPane({
   waveform,
@@ -116,24 +117,24 @@ const styles = StyleSheet.create({
     letterSpacing: 0.5,
   },
   waveformArea: {
-    flex: 5,
+    flex: 1,
     backgroundColor: '#f7f8fa',
     borderRadius: 14,
     padding: 8,
     marginBottom: 10,
   },
   controlsArea: {
-    flex: 3,
+    flex: 1,
     flexDirection: 'column',
     gap: 12,
   },
   recordRow: {
-    flex: 2,
+    flex: 3,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
   },
   transportWrapper: {
-    flex: 3,
+    flex: 2,
   },
 });
