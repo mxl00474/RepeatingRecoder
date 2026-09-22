@@ -6,17 +6,32 @@ import { AudioLoadError } from '../types/AudioLoadError';
  * 生の振幅データを目標本数のバケットに分割し、各バケット内の最大振幅値を
  * 代表値として採用する(ピーク抽出方式。`functional-design.md`「アルゴリズム
  * 設計」参照)。
+ *
+ * 各バケットの範囲は生データ全体の長さに対する比率(`i/targetSampleCount`〜
+ * `(i+1)/targetSampleCount`)で決定する(固定バケットサイズではなく)。これにより、
+ * 生データの要素数が`targetSampleCount`より少ない場合(例: 録音中の
+ * メータリング値のように取得間隔が粗い場合)でも、全バケットに均等に値が
+ * 分配される。固定バケットサイズ方式だと、要素数が少ない場合に先頭側の
+ * バケットにしか値が入らず、残りが0になる(波形が左に圧縮されて見える)
+ * 問題があった。
  */
 function downsample(
   rawAmplitudes: number[],
   targetSampleCount: number
 ): number[] {
-  const bucketSize = Math.ceil(rawAmplitudes.length / targetSampleCount);
   const peaks: number[] = [];
 
   for (let i = 0; i < targetSampleCount; i++) {
-    const start = i * bucketSize;
-    const end = Math.min(start + bucketSize, rawAmplitudes.length);
+    const start = Math.floor((i * rawAmplitudes.length) / targetSampleCount);
+    // 生データが少ない場合でも各バケットが最低1要素を参照できるよう、
+    // 比率による終端と`start + 1`の大きい方を採用する。
+    const end = Math.min(
+      Math.max(
+        start + 1,
+        Math.floor(((i + 1) * rawAmplitudes.length) / targetSampleCount)
+      ),
+      rawAmplitudes.length
+    );
 
     // ループで最大値を求める(長尺音声だとbucketの要素数が
     // 数万を超えうるため、Math.max(...bucket)のスプレッド構文は
