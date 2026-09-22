@@ -21,6 +21,9 @@ export interface RecordingPaneProps {
 /** アクセントカラー(オレンジ系、録音音声の波形。`functional-design.md`「カラーコーディング」参照)。 */
 const RECORDING_COLOR = '#fb8c00';
 
+/** ボタンの強調色(練習音声・録音音声でボタンの色を統一するため青に固定)。 */
+const BUTTON_ACCENT_COLOR = '#1e88e5';
+
 /** 再生位置バーの色(練習音声・録音音声で共通の赤に統一)。 */
 const POSITION_COLOR = '#e53935';
 
@@ -30,7 +33,8 @@ const POSITION_COLOR = '#e53935';
  * 高さはすべて`flex`比率で指定し、固定pxには頼らない(`PracticePane`と
  * 統一。画面サイズに関わらず必ず1画面に収まるようにするため)。
  * 波形表示エリア:操作パネル表示エリア = 1:1、操作パネル内は録音ボタン
- * (メイン操作のため大きめ):再生系ボタン = 3:2で固定(録音の有無でボタン
+ * (メイン操作のため大きめ):再生系ボタン = 8:3で固定(`PracticePane`の
+ * 再生系ボタンと同じ高さ比率になるよう揃えている。録音の有無でボタン
  * 位置が動かないよう、再生系ボタンは録音がない間も常時表示し無効化/
  * グレーアウトするのみとする)。
  */
@@ -70,7 +74,7 @@ export function RecordingPane({
           <TransportControls
             idPrefix="recording-"
             isPlaying={status === 'playing'}
-            accentColor={RECORDING_COLOR}
+            accentColor={BUTTON_ACCENT_COLOR}
             disabled={!hasRecording}
             onPlayPause={onPlayPause}
             onSeekBack={onSeekBack}
@@ -129,12 +133,12 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   recordRow: {
-    flex: 3,
+    flex: 8,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
   },
   transportWrapper: {
-    flex: 2,
+    flex: 3,
   },
 });
