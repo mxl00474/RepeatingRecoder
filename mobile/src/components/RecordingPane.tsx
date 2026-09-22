@@ -32,12 +32,15 @@ const PADDING = 12;
  * 不安定になることがあるため、`paneHeight` からpx単位で明示的に計算する)。 */
 const WAVEFORM_RATIO = 0.75;
 /**
- * 操作パネルエリア内の内訳(録音ボタン:再生系ボタン = 35:65、録音済み
- * 音声がない場合は録音ボタンのみで全体を使う)。それぞれに明示的なpx高さを
- * 割り当てることで、合計が操作パネルエリアの高さを超えて下にはみ出さない
- * ようにする。
+ * 録音ボタン(72px四方の正方形ボタン)の行は、割合で高さを決めると領域が
+ * 狭い機種でボタン自体が`overflow:hidden`により欠けてしまう(実機検証で
+ * 判明した不具合)。そのため録音済み音声があり再生系ボタンも表示する場合は
+ * 録音ボタンの行に最小限の固定px高さを確保し、残りをすべて再生系ボタン
+ * (TransportControls、文字を含まないため縮んでも視認性が保たれる)に
+ * 割り当てる。録音済み音声がない場合は録音ボタンの行だけで全体を使う。
  */
-const RECORD_ROW_RATIO_WITH_TRANSPORT = 0.35;
+const RECORD_ROW_HEIGHT_WITH_TRANSPORT = 88;
+const MIN_TRANSPORT_HEIGHT = 40;
 
 /** 録音側の波形+操作ボタンをまとめたペイン(画面下半分)。 */
 export function RecordingPane({
@@ -56,9 +59,12 @@ export function RecordingPane({
   const waveformHeight = contentHeight * WAVEFORM_RATIO;
   const controlsHeight = contentHeight * (1 - WAVEFORM_RATIO);
   const recordRowHeight = hasRecording
-    ? controlsHeight * RECORD_ROW_RATIO_WITH_TRANSPORT
+    ? Math.min(RECORD_ROW_HEIGHT_WITH_TRANSPORT, controlsHeight)
     : controlsHeight;
-  const transportHeight = controlsHeight - recordRowHeight;
+  const transportHeight = Math.max(
+    controlsHeight - recordRowHeight,
+    MIN_TRANSPORT_HEIGHT
+  );
 
   return (
     <View

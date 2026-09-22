@@ -33,21 +33,25 @@ const PADDING = 12;
  * 不安定になることがあるため、`paneHeight` からpx単位で明示的に計算する)。 */
 const WAVEFORM_RATIO = 0.75;
 /**
- * 操作パネルエリア内の内訳(再生系ボタン:再生速度:ファイル選択 = 55:30:15)。
- * それぞれに明示的なpx高さを割り当てることで、合計が操作パネルエリアの
- * 高さを超えて下のペインにはみ出さないようにする。
+ * 再生速度・ファイル選択ボタンはテキストを含むため、割合で高さを決めると
+ * 領域が狭い機種で文字が`overflow:hidden`により上下に切れてしまう
+ * (実機検証で確認された不具合)。そのため両者は内容が収まる最小限の
+ * 固定px高さを確保し、残りをすべて再生系ボタン(TransportControls、
+ * 文字を含まないため縮んでも視認性が保たれる)に割り当てる。
  */
-const TRANSPORT_RATIO = 0.55;
-const RATE_RATIO = 0.3;
+const RATE_CONTROLS_HEIGHT = 56;
+const SELECT_BUTTON_HEIGHT = 40;
+const MIN_TRANSPORT_HEIGHT = 40;
 
 /** 練習音声側の波形+操作ボタンをまとめたペイン(画面上半分)。 */
 export function PracticePane(props: PracticePaneProps) {
   const contentHeight = Math.max(props.paneHeight - PADDING * 2, 0);
   const waveformHeight = contentHeight * WAVEFORM_RATIO;
   const controlsHeight = contentHeight * (1 - WAVEFORM_RATIO);
-  const transportHeight = controlsHeight * TRANSPORT_RATIO;
-  const rateHeight = controlsHeight * RATE_RATIO;
-  const selectHeight = controlsHeight * (1 - TRANSPORT_RATIO - RATE_RATIO);
+  const transportHeight = Math.max(
+    controlsHeight - RATE_CONTROLS_HEIGHT - SELECT_BUTTON_HEIGHT,
+    MIN_TRANSPORT_HEIGHT
+  );
 
   return (
     <View
@@ -75,13 +79,13 @@ export function PracticePane(props: PracticePaneProps) {
             onSeekForward={props.onSeekForward}
           />
         </View>
-        <View style={{ height: rateHeight, justifyContent: 'center' }}>
+        <View style={{ height: RATE_CONTROLS_HEIGHT, justifyContent: 'center' }}>
           <PlaybackRateControls
             playbackRate={props.playbackRate}
             onChangeRate={props.onChangeRate}
           />
         </View>
-        <View style={{ height: selectHeight, justifyContent: 'center' }}>
+        <View style={{ height: SELECT_BUTTON_HEIGHT, justifyContent: 'center' }}>
           <TouchableOpacity
             testID="select-practice-file-button"
             style={styles.selectButton}
