@@ -25,6 +25,8 @@ export function extractAmplitudesFromAudioBuffer(
     channelData.push(audioBuffer.getChannelData(channel));
   }
 
+  // AudioBufferの仕様上、全チャンネルは同じ長さを持つため先頭チャンネルの
+  // 長さを基準にする。
   const frameCount = channelData[0].length;
   const amplitudes: number[] = [];
 
