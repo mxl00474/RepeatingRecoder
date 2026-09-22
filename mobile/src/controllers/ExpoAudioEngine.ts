@@ -38,7 +38,7 @@ const POSITION_UPDATE_INTERVAL_MS = 100;
  * 約50点しか取得できない)ため、短い録音の波形が粗く見える原因になっていた
  * (PR #10レビュー)。間隔を短縮し、実データの解像度自体を上げる。
  */
-const METERING_POLL_INTERVAL_MS = 30;
+const METERING_POLL_INTERVAL_MS = 10;
 
 async function waitUntilLoaded(player: AudioPlayer): Promise<void> {
   const startedAt = Date.now();
