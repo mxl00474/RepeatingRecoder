@@ -32,19 +32,29 @@ const PADDING = 12;
 /** 波形表示エリア:操作パネル表示エリア = 3:1(機種によりflexの比率解決が
  * 不安定になることがあるため、`paneHeight` からpx単位で明示的に計算する)。 */
 const WAVEFORM_RATIO = 0.75;
+/**
+ * 操作パネルエリア内の内訳(再生系ボタン:再生速度:ファイル選択 = 55:30:15)。
+ * それぞれに明示的なpx高さを割り当てることで、合計が操作パネルエリアの
+ * 高さを超えて下のペインにはみ出さないようにする。
+ */
+const TRANSPORT_RATIO = 0.55;
+const RATE_RATIO = 0.3;
 
 /** 練習音声側の波形+操作ボタンをまとめたペイン(画面上半分)。 */
 export function PracticePane(props: PracticePaneProps) {
   const contentHeight = Math.max(props.paneHeight - PADDING * 2, 0);
   const waveformHeight = contentHeight * WAVEFORM_RATIO;
   const controlsHeight = contentHeight * (1 - WAVEFORM_RATIO);
+  const transportHeight = controlsHeight * TRANSPORT_RATIO;
+  const rateHeight = controlsHeight * RATE_RATIO;
+  const selectHeight = controlsHeight * (1 - TRANSPORT_RATIO - RATE_RATIO);
 
   return (
     <View
       testID="practice-pane"
       style={[styles.container, { height: props.paneHeight }]}
     >
-      <View style={{ height: waveformHeight }}>
+      <View style={{ height: waveformHeight, overflow: 'hidden' }}>
         <WaveformView
           testID="practice-waveform"
           waveform={props.waveform}
@@ -56,24 +66,30 @@ export function PracticePane(props: PracticePaneProps) {
           onSeek={props.onSeek}
         />
       </View>
-      <View style={[styles.controlsArea, { height: controlsHeight }]}>
-        <TransportControls
-          isPlaying={props.status === 'playing'}
-          onPlayPause={props.onPlayPause}
-          onSeekBack={props.onSeekBack}
-          onSeekForward={props.onSeekForward}
-        />
-        <PlaybackRateControls
-          playbackRate={props.playbackRate}
-          onChangeRate={props.onChangeRate}
-        />
-        <TouchableOpacity
-          testID="select-practice-file-button"
-          style={styles.selectButton}
-          onPress={props.onSelectFile}
-        >
-          <Text style={styles.selectButtonText}>練習音声を選択</Text>
-        </TouchableOpacity>
+      <View style={{ height: controlsHeight, overflow: 'hidden' }}>
+        <View style={{ height: transportHeight }}>
+          <TransportControls
+            isPlaying={props.status === 'playing'}
+            onPlayPause={props.onPlayPause}
+            onSeekBack={props.onSeekBack}
+            onSeekForward={props.onSeekForward}
+          />
+        </View>
+        <View style={{ height: rateHeight, justifyContent: 'center' }}>
+          <PlaybackRateControls
+            playbackRate={props.playbackRate}
+            onChangeRate={props.onChangeRate}
+          />
+        </View>
+        <View style={{ height: selectHeight, justifyContent: 'center' }}>
+          <TouchableOpacity
+            testID="select-practice-file-button"
+            style={styles.selectButton}
+            onPress={props.onSelectFile}
+          >
+            <Text style={styles.selectButtonText}>練習音声を選択</Text>
+          </TouchableOpacity>
+        </View>
       </View>
     </View>
   );
@@ -82,13 +98,11 @@ export function PracticePane(props: PracticePaneProps) {
 const styles = StyleSheet.create({
   container: {
     padding: PADDING,
-  },
-  controlsArea: {
-    justifyContent: 'space-between',
+    overflow: 'hidden',
   },
   selectButton: {
     alignItems: 'center',
-    padding: 8,
+    padding: 4,
   },
   selectButtonText: {
     color: '#212121',

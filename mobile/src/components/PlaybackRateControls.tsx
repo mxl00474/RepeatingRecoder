@@ -44,20 +44,20 @@ export function PlaybackRateControls({
 
 const styles = StyleSheet.create({
   container: {
-    gap: 4,
+    gap: 2,
   },
   label: {
     color: '#616161',
-    fontSize: 13,
+    fontSize: 11,
   },
   rateRow: {
     flexDirection: 'row',
     justifyContent: 'center',
-    gap: 12,
+    gap: 8,
   },
   rateButton: {
-    paddingVertical: 10,
-    paddingHorizontal: 16,
+    paddingVertical: 4,
+    paddingHorizontal: 12,
     borderRadius: 8,
     backgroundColor: '#eeeeee',
   },

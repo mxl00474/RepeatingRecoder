@@ -64,9 +64,10 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     width: '100%',
-    // 親要素の高さ解決が機種によって不安定になることがあるため、flexで
-    // 伸縮させず固定の高さにする(元のテキストボタンの約3倍の目安)。
-    height: 96,
+    // 呼び出し元(PracticePane/RecordingPane)が明示的な高さを持つラッパーで
+    // 囲むため、それを100%埋める(親のレイアウト計算だけに委ねると機種に
+    // よって不安定になることがあるため、pxベースの割り当てと組み合わせる)。
+    height: '100%',
     gap: 4,
   },
   button: {

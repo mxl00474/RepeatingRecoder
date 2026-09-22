@@ -31,6 +31,13 @@ const PADDING = 12;
  * `functional-design.md`「画面レイアウト」参照。機種によりflexの比率解決が
  * 不安定になることがあるため、`paneHeight` からpx単位で明示的に計算する)。 */
 const WAVEFORM_RATIO = 0.75;
+/**
+ * 操作パネルエリア内の内訳(録音ボタン:再生系ボタン = 35:65、録音済み
+ * 音声がない場合は録音ボタンのみで全体を使う)。それぞれに明示的なpx高さを
+ * 割り当てることで、合計が操作パネルエリアの高さを超えて下にはみ出さない
+ * ようにする。
+ */
+const RECORD_ROW_RATIO_WITH_TRANSPORT = 0.35;
 
 /** 録音側の波形+操作ボタンをまとめたペイン(画面下半分)。 */
 export function RecordingPane({
@@ -48,10 +55,17 @@ export function RecordingPane({
   const contentHeight = Math.max(paneHeight - PADDING * 2, 0);
   const waveformHeight = contentHeight * WAVEFORM_RATIO;
   const controlsHeight = contentHeight * (1 - WAVEFORM_RATIO);
+  const recordRowHeight = hasRecording
+    ? controlsHeight * RECORD_ROW_RATIO_WITH_TRANSPORT
+    : controlsHeight;
+  const transportHeight = controlsHeight - recordRowHeight;
 
   return (
-    <View testID="recording-pane" style={[styles.container, { height: paneHeight }]}>
-      <View style={{ height: waveformHeight }}>
+    <View
+      testID="recording-pane"
+      style={[styles.container, { height: paneHeight }]}
+    >
+      <View style={{ height: waveformHeight, overflow: 'hidden' }}>
         <WaveformView
           testID="recording-waveform"
           waveform={waveform}
@@ -62,20 +76,22 @@ export function RecordingPane({
           hasContent={durationMs > 0}
         />
       </View>
-      <View style={[styles.controlsArea, { height: controlsHeight }]}>
-        <View style={styles.recordRow}>
+      <View style={{ height: controlsHeight, overflow: 'hidden' }}>
+        <View style={[styles.recordRow, { height: recordRowHeight }]}>
           <RecordButton status={status} onPress={onRecordButtonPress} />
         </View>
         {hasRecording && (
-          <TransportControls
-            idPrefix="recording-"
-            isPlaying={status === 'playing'}
-            onPlayPause={onPlayPause}
-            onSeekBack={onSeekBack}
-            onSeekForward={onSeekForward}
-            playAccessibilityLabel="録音の再生"
-            pauseAccessibilityLabel="一時停止"
-          />
+          <View style={{ height: transportHeight }}>
+            <TransportControls
+              idPrefix="recording-"
+              isPlaying={status === 'playing'}
+              onPlayPause={onPlayPause}
+              onSeekBack={onSeekBack}
+              onSeekForward={onSeekForward}
+              playAccessibilityLabel="録音の再生"
+              pauseAccessibilityLabel="一時停止"
+            />
+          </View>
         )}
       </View>
     </View>
@@ -85,14 +101,11 @@ export function RecordingPane({
 const styles = StyleSheet.create({
   container: {
     padding: PADDING,
-  },
-  controlsArea: {
-    justifyContent: 'space-between',
+    overflow: 'hidden',
   },
   recordRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    marginVertical: 4,
   },
 });
