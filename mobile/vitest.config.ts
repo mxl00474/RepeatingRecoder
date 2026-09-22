@@ -10,6 +10,12 @@ export default defineConfig({
       'react-native-svg': fileURLToPath(
         new URL('./src/test/mocks/react-native-svg.ts', import.meta.url)
       ),
+      'react-native-safe-area-context': fileURLToPath(
+        new URL(
+          './src/test/mocks/react-native-safe-area-context.ts',
+          import.meta.url
+        )
+      ),
     },
   },
   test: {

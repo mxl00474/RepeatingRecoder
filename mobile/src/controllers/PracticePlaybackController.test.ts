@@ -4,13 +4,16 @@ import type { AudioEngine, PlaybackHandle } from './AudioEngine';
 import type { WaveformService } from '../services/WaveformService';
 import type { WaveformData } from '../types/WaveformData';
 import { AudioLoadError } from '../types/AudioLoadError';
+import { TrackNotLoadedError } from '../types/TrackNotLoadedError';
 
 const DUMMY_WAVEFORM: WaveformData = { peaks: [0.1, 0.2], sampleCount: 2 };
 
 function createFakeHandle(): PlaybackHandle & {
   emitPosition: (positionMs: number) => void;
+  emitFinished: () => void;
 } {
   let positionListener: ((positionMs: number) => void) | null = null;
+  let finishedListener: (() => void) | null = null;
   return {
     play: vi.fn().mockResolvedValue(undefined),
     pause: vi.fn().mockResolvedValue(undefined),
@@ -23,7 +26,14 @@ function createFakeHandle(): PlaybackHandle & {
         positionListener = null;
       };
     }),
+    onPlaybackFinished: vi.fn((listener: () => void) => {
+      finishedListener = listener;
+      return () => {
+        finishedListener = null;
+      };
+    }),
     emitPosition: (positionMs: number) => positionListener?.(positionMs),
+    emitFinished: () => finishedListener?.(),
   };
 }
 
@@ -143,10 +153,11 @@ describe('PracticePlaybackController', () => {
       expect(controller.getState().status).toBe('paused');
     });
 
-    it('異常系: 未読み込みでplay()を呼ぶとエラーになる', async () => {
+    it('異常系: 未読み込みでplay()を呼ぶとTrackNotLoadedErrorになる', async () => {
       // When/Then: 実行と検証
+      await expect(controller.play()).rejects.toThrow(TrackNotLoadedError);
       await expect(controller.play()).rejects.toThrow(
-        '練習音声が読み込まれていません'
+        '練習音声が選択されていません'
       );
     });
   });
@@ -252,6 +263,43 @@ describe('PracticePlaybackController', () => {
       expect(listener).toHaveBeenCalledWith(
         expect.objectContaining({ positionMs: 15_000 })
       );
+    });
+  });
+
+  describe('最後まで再生後の挙動', () => {
+    it('正常系: ネイティブ側の完了イベント(didJustFinish相当)で自動的に一時停止状態になり位置バーも先頭に戻る', async () => {
+      // Given: 準備(60秒の音声を再生中)
+      await controller.load('file://practice.mp3');
+      await controller.play();
+
+      // When: 実行(終端に到達。位置の比較ではなく完了イベントで検知する)
+      handle.emitFinished();
+
+      // Then: 検証(再度再生する前でも位置バーは先頭に戻る)
+      expect(controller.getState()).toMatchObject({
+        status: 'paused',
+        positionMs: 0,
+      });
+    });
+
+    it('正常系: 終端到達後に再生を押すと先頭にシークしてから再生する', async () => {
+      // Given: 準備(終端到達で一時停止済み)
+      await controller.load('file://practice.mp3');
+      await controller.play();
+      handle.emitFinished();
+      vi.mocked(handle.seekTo).mockClear();
+      vi.mocked(handle.play).mockClear();
+
+      // When: 実行
+      await controller.play();
+
+      // Then: 検証(先頭シーク→再生の順で呼ばれ、状態も更新される)
+      expect(handle.seekTo).toHaveBeenCalledWith(0);
+      expect(handle.play).toHaveBeenCalledTimes(1);
+      expect(controller.getState()).toMatchObject({
+        status: 'playing',
+        positionMs: 0,
+      });
     });
   });
 });

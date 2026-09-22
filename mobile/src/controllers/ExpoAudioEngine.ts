@@ -19,6 +19,14 @@ import type { PlaybackRate } from '../types/PlaybackState';
 const LOAD_TIMEOUT_MS = 5_000;
 const POLL_INTERVAL_MS = 50;
 
+/**
+ * 再生位置の通知間隔。`playbackStatusUpdate` イベントの発火頻度・信頼性は
+ * 音声ソースによって差が出うるため、`player.currentTime` を定期的にポーリング
+ * して位置を通知する方式に統一する(練習音声・録音再生の両方で同じ確実な
+ * 方式を使うことで、位置バーが更新されない事象を避ける)。
+ */
+const POSITION_UPDATE_INTERVAL_MS = 100;
+
 async function waitUntilLoaded(player: AudioPlayer): Promise<void> {
   const startedAt = Date.now();
   while (!player.isLoaded) {
@@ -44,9 +52,19 @@ function toPlaybackHandle(player: AudioPlayer): PlaybackHandle {
       player.setPlaybackRate(rate);
     },
     onPositionChange: (listener) => {
+      const intervalId = setInterval(() => {
+        if (player.isLoaded) {
+          listener(Math.round(player.currentTime * 1000));
+        }
+      }, POSITION_UPDATE_INTERVAL_MS);
+      return () => clearInterval(intervalId);
+    },
+    onPlaybackFinished: (listener) => {
       const subscription = player.addListener(
         'playbackStatusUpdate',
-        (status) => listener(Math.round(status.currentTime * 1000))
+        (status) => {
+          if (status.didJustFinish) listener();
+        }
       );
       return () => subscription.remove();
     },
@@ -105,10 +123,15 @@ export class ExpoAudioEngine implements AudioEngine {
 
     return {
       stop: async () => {
+        // `recorder.stop()` を呼んだ後は `currentTime` がリセットされうるため、
+        // 停止前(録音がまだアクティブな間)に経過時間を読み取っておく。
+        // 停止後に読むと常に0になり、`durationMs > 0` を条件とする再生系
+        // コントロールの表示判定(`hasRecording`)が成立しなくなる。
+        const durationMs = Math.round(recorder.currentTime * 1000);
         await recorder.stop();
         return {
           fileUri: recorder.uri ?? '',
-          durationMs: Math.round(recorder.currentTime * 1000),
+          durationMs,
         };
       },
       onDurationChange: (listener) => {

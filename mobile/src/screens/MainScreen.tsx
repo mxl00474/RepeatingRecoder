@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PracticePane } from '../components/PracticePane';
 import { RecordingPane } from '../components/RecordingPane';
 import type { PracticePlaybackController } from '../controllers/PracticePlaybackController';
@@ -11,6 +12,7 @@ import type { WaveformData } from '../types/WaveformData';
 import { EMPTY_WAVEFORM } from '../types/WaveformData';
 import { AudioLoadError } from '../types/AudioLoadError';
 import { PermissionDeniedError } from '../types/PermissionDeniedError';
+import { TrackNotLoadedError } from '../types/TrackNotLoadedError';
 
 export interface MainScreenProps {
   practicePlaybackController: PracticePlaybackController;
@@ -32,6 +34,7 @@ export function MainScreen({
   pickAudioFile,
   openAppSettings,
 }: MainScreenProps) {
+  const insets = useSafeAreaInsets();
   const [playbackState, setPlaybackState] = useState<PlaybackState>(() =>
     practicePlaybackController.getState()
   );
@@ -81,6 +84,15 @@ export function MainScreen({
             { text: 'キャンセル', style: 'cancel' },
             { text: '設定を開く', onPress: () => void openAppSettings() },
           ]);
+          return;
+        }
+        if (error instanceof TrackNotLoadedError) {
+          Alert.alert(
+            error.message,
+            error.target === 'practice'
+              ? '先に「練習音声を選択」ボタンでファイルを選択してください'
+              : '録音ボタンで発話を録音してください'
+          );
           return;
         }
         // 予期しないエラーは状態をリセットせずログにのみ記録し、
@@ -184,43 +196,51 @@ export function MainScreen({
     [runAction, recordingState.status, recordingController]
   );
 
+  const handleRecordingSeekBack = useCallback(
+    () => runAction(() => recordingController.seekBy(-SEEK_STEP_MS)),
+    [runAction, recordingController]
+  );
+
+  const handleRecordingSeekForward = useCallback(
+    () => runAction(() => recordingController.seekBy(SEEK_STEP_MS)),
+    [runAction, recordingController]
+  );
+
   return (
-    <View testID="main-screen" style={styles.container}>
-      <View style={styles.topPane}>
-        <PracticePane
-          waveform={practiceWaveform}
-          positionMs={playbackState.positionMs}
-          durationMs={playbackState.durationMs}
-          status={playbackState.status}
-          playbackRate={playbackState.playbackRate}
-          onSeek={handleSeek}
-          onPlayPause={handlePracticePlayPause}
-          onSeekBack={handleSeekBack}
-          onSeekForward={handleSeekForward}
-          onChangeRate={handleChangeRate}
-        />
-        <TouchableOpacity
-          testID="select-practice-file-button"
-          style={styles.selectButton}
-          onPress={handleSelectPracticeFile}
-        >
-          <Text>練習音声を選択</Text>
-        </TouchableOpacity>
-      </View>
-      <View style={styles.bottomPane}>
-        <RecordingPane
-          waveform={recordingWaveform}
-          positionMs={recordingState.positionMs}
-          durationMs={recordingState.durationMs}
-          status={recordingState.status}
-          hasRecording={
-            recordingState.status !== 'recording' &&
-            recordingState.durationMs > 0
-          }
-          onRecordButtonPress={handleRecordButtonPress}
-          onPlayPause={handleRecordingPlayPause}
-        />
-      </View>
+    <View
+      testID="main-screen"
+      style={[
+        styles.container,
+        { paddingTop: insets.top, paddingBottom: insets.bottom },
+      ]}
+    >
+      <PracticePane
+        waveform={practiceWaveform}
+        positionMs={playbackState.positionMs}
+        durationMs={playbackState.durationMs}
+        status={playbackState.status}
+        playbackRate={playbackState.playbackRate}
+        onSeek={handleSeek}
+        onPlayPause={handlePracticePlayPause}
+        onSeekBack={handleSeekBack}
+        onSeekForward={handleSeekForward}
+        onChangeRate={handleChangeRate}
+        onSelectFile={handleSelectPracticeFile}
+      />
+      <RecordingPane
+        waveform={recordingWaveform}
+        positionMs={recordingState.positionMs}
+        durationMs={recordingState.durationMs}
+        status={recordingState.status}
+        hasRecording={
+          recordingState.status !== 'recording' &&
+          recordingState.durationMs > 0
+        }
+        onRecordButtonPress={handleRecordButtonPress}
+        onPlayPause={handleRecordingPlayPause}
+        onSeekBack={handleRecordingSeekBack}
+        onSeekForward={handleRecordingSeekForward}
+      />
     </View>
   );
 }
@@ -228,15 +248,6 @@ export function MainScreen({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-  },
-  topPane: {
-    flex: 1,
-  },
-  bottomPane: {
-    flex: 1,
-  },
-  selectButton: {
-    alignItems: 'center',
-    padding: 8,
+    backgroundColor: '#f2f3f5',
   },
 });
