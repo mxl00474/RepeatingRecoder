@@ -31,7 +31,7 @@ const POSITION_COLOR = '#e53935';
  *
  * 高さはすべて`flex`比率で指定し、固定pxには頼らない(画面サイズに関わらず
  * 必ず1画面に収まるようにするため)。波形表示エリア:操作パネル表示エリア
- * = 2:1、操作パネル内は 再生系ボタン:再生速度:ファイル選択 = 5:3:2。
+ * = 5:3、操作パネル内は 再生系ボタン:再生速度:ファイル選択 = 4:3:3。
  */
 export function PracticePane(props: PracticePaneProps) {
   return (
@@ -115,26 +115,26 @@ const styles = StyleSheet.create({
     letterSpacing: 0.5,
   },
   waveformArea: {
-    flex: 2,
+    flex: 5,
     backgroundColor: '#f7f8fa',
     borderRadius: 14,
     padding: 8,
     marginBottom: 10,
   },
   controlsArea: {
-    flex: 1,
+    flex: 3,
     flexDirection: 'column',
-    gap: 8,
+    gap: 12,
   },
   transportWrapper: {
-    flex: 5,
+    flex: 4,
   },
   rateWrapper: {
     flex: 3,
     justifyContent: 'center',
   },
   selectWrapper: {
-    flex: 2,
+    flex: 3,
     justifyContent: 'center',
   },
   selectButton: {

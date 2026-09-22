@@ -69,8 +69,12 @@ export function RecordButton({ status, onPress }: RecordButtonProps) {
 
 const styles = StyleSheet.create({
   button: {
-    width: 72,
-    height: 72,
+    // 固定pxではなく、親(recordRow)が確保した高さに追従する形でサイズを
+    // 決める(aspectRatio:1で正方形を維持)。固定サイズだと画面が小さい
+    // 機種で親の確保領域を超えてしまい、下の再生ボタン列と重なる原因に
+    // なっていたため。
+    height: '100%',
+    aspectRatio: 1,
     borderRadius: 18,
     backgroundColor: '#eef1f4',
     alignItems: 'center',
