@@ -24,6 +24,8 @@ export class PracticePlaybackController {
   private handle: PlaybackHandle | null = null;
   private unsubscribePosition: (() => void) | null = null;
   private unsubscribeFinished: (() => void) | null = null;
+  /** 最後まで再生し終えたか(次回のplay()でネイティブ側を先頭にシークし直す必要があるかの判定用)。 */
+  private finishedAtEnd = false;
   private state: PlaybackState = {
     status: 'idle',
     positionMs: 0,
@@ -46,13 +48,14 @@ export class PracticePlaybackController {
     this.unsubscribePosition = handle.onPositionChange((positionMs) => {
       this.updateState({ positionMs });
     });
-    // 最後まで再生し終えたら一時停止状態にする(PRD「最後まで再生完了後は
-    // 一旦停止し、再度再生ボタンで先頭から再生できる」要件に対応)。
-    // `currentTime`のポーリング値が必ずしも`duration`と正確に一致するとは
-    // 限らないため、位置の比較ではなくネイティブ側の完了イベント
+    // 最後まで再生し終えたら一時停止状態に戻し、位置バーも先頭に戻す(PRD
+    // 「最後まで再生完了後は一旦停止し、再度再生ボタンで先頭から再生できる」
+    // 要件に対応)。`currentTime`のポーリング値が必ずしも`duration`と正確に
+    // 一致するとは限らないため、位置の比較ではなくネイティブ側の完了イベント
     // (`didJustFinish`)を根拠にする。
     this.unsubscribeFinished = handle.onPlaybackFinished(() => {
-      this.updateState({ status: 'paused', positionMs: this.state.durationMs });
+      this.finishedAtEnd = true;
+      this.updateState({ status: 'paused', positionMs: 0 });
     });
 
     let waveform: WaveformData;
@@ -94,12 +97,9 @@ export class PracticePlaybackController {
   async play(): Promise<void> {
     const handle = this.requireHandle();
     // 最後まで再生し終えた状態からの再生は、先頭にシークしてから開始する。
-    if (
-      this.state.durationMs > 0 &&
-      this.state.positionMs >= this.state.durationMs
-    ) {
+    if (this.finishedAtEnd) {
       await handle.seekTo(0);
-      this.updateState({ positionMs: 0 });
+      this.finishedAtEnd = false;
     }
     await handle.play();
     this.updateState({ status: 'playing' });
@@ -115,6 +115,7 @@ export class PracticePlaybackController {
     const handle = this.requireHandle();
     const clamped = clamp(positionMs, 0, this.state.durationMs);
     await handle.seekTo(clamped);
+    this.finishedAtEnd = false;
     this.updateState({ positionMs: clamped });
   }
 
@@ -150,6 +151,7 @@ export class PracticePlaybackController {
     this.unsubscribePosition = null;
     this.unsubscribeFinished?.();
     this.unsubscribeFinished = null;
+    this.finishedAtEnd = false;
     if (this.handle) {
       await this.handle.unload();
       this.handle = null;

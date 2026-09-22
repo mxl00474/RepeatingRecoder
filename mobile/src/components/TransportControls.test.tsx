@@ -64,6 +64,24 @@ describe('TransportControls', () => {
     expect(props.onSeekForward).toHaveBeenCalledTimes(1);
   });
 
+  it('正常系: disabled指定時は各ボタンがdisabledになる', () => {
+    // Given/When: 実行
+    const { renderer } = renderControls({ disabled: true });
+
+    // Then: 検証
+    expect(
+      renderer.root.findByProps({ testID: 'play-pause-button' }).props
+        .disabled
+    ).toBe(true);
+    expect(
+      renderer.root.findByProps({ testID: 'seek-back-button' }).props.disabled
+    ).toBe(true);
+    expect(
+      renderer.root.findByProps({ testID: 'seek-forward-button' }).props
+        .disabled
+    ).toBe(true);
+  });
+
   it('正常系: idPrefixを指定するとtestIDに反映される', () => {
     // Given/When: 実行
     const { renderer } = renderControls({ idPrefix: 'recording-' });

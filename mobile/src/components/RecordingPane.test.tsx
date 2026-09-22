@@ -31,22 +31,22 @@ function renderPane(
 }
 
 describe('RecordingPane', () => {
-  it('正常系: hasRecordingがfalseの場合、再生系コントロールを表示しない', () => {
+  it('正常系: hasRecordingがfalseの場合、再生系コントロールは表示するが無効化する', () => {
     // Given/When: 実行
     const { renderer } = renderPane({ hasRecording: false });
 
-    // Then: 検証
+    // Then: 検証(位置が変わらないよう常時表示し、disabledでグレーアウトする)
     expect(
-      renderer.root.findAllByProps({
-        testID: 'recording-play-pause-button',
-      })
-    ).toHaveLength(0);
+      renderer.root.findByProps({ testID: 'recording-play-pause-button' })
+        .props.disabled
+    ).toBe(true);
     expect(
-      renderer.root.findAllByProps({ testID: 'recording-seek-back-button' })
-    ).toHaveLength(0);
+      renderer.root.findByProps({ testID: 'recording-seek-back-button' })
+        .props.disabled
+    ).toBe(true);
   });
 
-  it('正常系: hasRecordingがtrueの場合、再生ボタンを表示しタップでonPlayPauseが呼ばれる', () => {
+  it('正常系: hasRecordingがtrueの場合、再生ボタンが有効化されタップでonPlayPauseが呼ばれる', () => {
     // Given: 準備
     const { renderer, props } = renderPane({
       durationMs: 5_000,
@@ -54,11 +54,15 @@ describe('RecordingPane', () => {
       hasRecording: true,
     });
 
+    // Then: 検証
+    const playButton = renderer.root.findByProps({
+      testID: 'recording-play-pause-button',
+    });
+    expect(playButton.props.disabled).toBe(false);
+
     // When: 実行
     act(() => {
-      renderer.root
-        .findByProps({ testID: 'recording-play-pause-button' })
-        .props.onPress();
+      playButton.props.onPress();
     });
 
     // Then: 検証

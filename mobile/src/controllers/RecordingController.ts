@@ -32,6 +32,9 @@ export class RecordingController {
   private unsubscribeDuration: (() => void) | null = null;
   private playbackHandle: PlaybackHandle | null = null;
   private unsubscribePlaybackPosition: (() => void) | null = null;
+  private unsubscribeFinished: (() => void) | null = null;
+  /** 最後まで再生し終えたか(次回のplay()でネイティブ側を先頭にシークし直す必要があるかの判定用)。 */
+  private finishedAtEnd = false;
   private currentRecording: Recording | null = null;
   private state: RecordingState = {
     status: 'idle',
@@ -113,6 +116,14 @@ export class RecordingController {
     this.unsubscribePlaybackPosition = handle.onPositionChange(
       (positionMs) => this.updateState({ positionMs })
     );
+    // 最後まで再生し終えたら一時停止状態に戻し、位置バーも先頭に戻す
+    // (`PracticePlaybackController`と同じ方式。`currentTime`のポーリング値は
+    // 必ずしも`duration`と正確に一致しないため、位置の比較ではなくネイティブ側の
+    // 完了イベント(`didJustFinish`)を根拠にする)。
+    this.unsubscribeFinished = handle.onPlaybackFinished(() => {
+      this.finishedAtEnd = true;
+      this.updateState({ status: 'paused', positionMs: 0 });
+    });
 
     this.state = { status: 'idle', positionMs: 0, durationMs };
     this.notify();
@@ -122,6 +133,11 @@ export class RecordingController {
 
   async play(): Promise<void> {
     const handle = this.requirePlaybackHandle();
+    // 最後まで再生し終えた状態からの再生は、先頭にシークしてから開始する。
+    if (this.finishedAtEnd) {
+      await handle.seekTo(0);
+      this.finishedAtEnd = false;
+    }
     await handle.play();
     this.updateState({ status: 'playing' });
   }
@@ -136,6 +152,7 @@ export class RecordingController {
     const handle = this.requirePlaybackHandle();
     const clamped = clamp(positionMs, 0, this.state.durationMs);
     await handle.seekTo(clamped);
+    this.finishedAtEnd = false;
     this.updateState({ positionMs: clamped });
   }
 
@@ -148,6 +165,9 @@ export class RecordingController {
   async discardCurrent(): Promise<void> {
     this.unsubscribePlaybackPosition?.();
     this.unsubscribePlaybackPosition = null;
+    this.unsubscribeFinished?.();
+    this.unsubscribeFinished = null;
+    this.finishedAtEnd = false;
     if (this.playbackHandle) {
       await this.playbackHandle.unload();
       this.playbackHandle = null;

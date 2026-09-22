@@ -36,6 +36,10 @@ const POSITION_COLOR = '#e53935';
 export function PracticePane(props: PracticePaneProps) {
   return (
     <View testID="practice-pane" style={styles.container}>
+      <View style={styles.header}>
+        <View style={styles.headerDot} />
+        <Text style={styles.headerText}>練習音声</Text>
+      </View>
       <View style={styles.waveformArea}>
         <WaveformView
           testID="practice-waveform"
@@ -52,6 +56,7 @@ export function PracticePane(props: PracticePaneProps) {
         <View style={styles.transportWrapper}>
           <TransportControls
             isPlaying={props.status === 'playing'}
+            accentColor={PRACTICE_COLOR}
             onPlayPause={props.onPlayPause}
             onSeekBack={props.onSeekBack}
             onSeekForward={props.onSeekForward}
@@ -80,14 +85,46 @@ export function PracticePane(props: PracticePaneProps) {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    padding: 12,
+    margin: 8,
+    marginBottom: 4,
+    padding: 14,
+    backgroundColor: '#ffffff',
+    borderRadius: 20,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.06,
+    shadowRadius: 8,
+    elevation: 2,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 8,
+  },
+  headerDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: PRACTICE_COLOR,
+  },
+  headerText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#616161',
+    letterSpacing: 0.5,
   },
   waveformArea: {
     flex: 2,
+    backgroundColor: '#f7f8fa',
+    borderRadius: 14,
+    padding: 8,
+    marginBottom: 10,
   },
   controlsArea: {
     flex: 1,
     flexDirection: 'column',
+    gap: 8,
   },
   transportWrapper: {
     flex: 5,
@@ -102,9 +139,14 @@ const styles = StyleSheet.create({
   },
   selectButton: {
     alignItems: 'center',
-    padding: 4,
+    justifyContent: 'center',
+    flex: 1,
+    backgroundColor: '#eef1f4',
+    borderRadius: 12,
   },
   selectButtonText: {
-    color: '#212121',
+    color: '#37474f',
+    fontWeight: '600',
+    fontSize: 13,
   },
 });

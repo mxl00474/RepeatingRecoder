@@ -248,6 +248,6 @@ export function MainScreen({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#ffffff',
+    backgroundColor: '#f2f3f5',
   },
 });

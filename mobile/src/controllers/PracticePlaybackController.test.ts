@@ -267,7 +267,7 @@ describe('PracticePlaybackController', () => {
   });
 
   describe('最後まで再生後の挙動', () => {
-    it('正常系: ネイティブ側の完了イベント(didJustFinish相当)で自動的に一時停止状態になる', async () => {
+    it('正常系: ネイティブ側の完了イベント(didJustFinish相当)で自動的に一時停止状態になり位置バーも先頭に戻る', async () => {
       // Given: 準備(60秒の音声を再生中)
       await controller.load('file://practice.mp3');
       await controller.play();
@@ -275,10 +275,10 @@ describe('PracticePlaybackController', () => {
       // When: 実行(終端に到達。位置の比較ではなく完了イベントで検知する)
       handle.emitFinished();
 
-      // Then: 検証
+      // Then: 検証(再度再生する前でも位置バーは先頭に戻る)
       expect(controller.getState()).toMatchObject({
         status: 'paused',
-        positionMs: 60_000,
+        positionMs: 0,
       });
     });
 

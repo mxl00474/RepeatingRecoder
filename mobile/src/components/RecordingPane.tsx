@@ -1,4 +1,4 @@
-import { View, StyleSheet } from 'react-native';
+import { View, Text, StyleSheet } from 'react-native';
 import { WaveformView } from './WaveformView';
 import { RecordButton } from './RecordButton';
 import { TransportControls } from './TransportControls';
@@ -29,8 +29,9 @@ const POSITION_COLOR = '#e53935';
  *
  * 高さはすべて`flex`比率で指定し、固定pxには頼らない(`PracticePane`と
  * 統一。画面サイズに関わらず必ず1画面に収まるようにするため)。
- * 波形表示エリア:操作パネル表示エリア = 2:1、操作パネル内は録音済み音声が
- * ある場合 録音ボタン:再生系ボタン = 2:3、ない場合は録音ボタンのみで全体を使う。
+ * 波形表示エリア:操作パネル表示エリア = 2:1、操作パネル内は録音ボタン:
+ * 再生系ボタン = 2:3で固定(録音の有無でボタン位置が動かないよう、
+ * 再生系ボタンは録音がない間も常時表示し無効化/グレーアウトするのみとする)。
  */
 export function RecordingPane({
   waveform,
@@ -45,6 +46,10 @@ export function RecordingPane({
 }: RecordingPaneProps) {
   return (
     <View testID="recording-pane" style={styles.container}>
+      <View style={styles.header}>
+        <View style={styles.headerDot} />
+        <Text style={styles.headerText}>録音音声</Text>
+      </View>
       <View style={styles.waveformArea}>
         <WaveformView
           testID="recording-waveform"
@@ -57,27 +62,22 @@ export function RecordingPane({
         />
       </View>
       <View style={styles.controlsArea}>
-        <View
-          style={[
-            styles.recordRow,
-            { flex: hasRecording ? 2 : 5 },
-          ]}
-        >
+        <View style={styles.recordRow}>
           <RecordButton status={status} onPress={onRecordButtonPress} />
         </View>
-        {hasRecording && (
-          <View style={styles.transportWrapper}>
-            <TransportControls
-              idPrefix="recording-"
-              isPlaying={status === 'playing'}
-              onPlayPause={onPlayPause}
-              onSeekBack={onSeekBack}
-              onSeekForward={onSeekForward}
-              playAccessibilityLabel="録音の再生"
-              pauseAccessibilityLabel="一時停止"
-            />
-          </View>
-        )}
+        <View style={styles.transportWrapper}>
+          <TransportControls
+            idPrefix="recording-"
+            isPlaying={status === 'playing'}
+            accentColor={RECORDING_COLOR}
+            disabled={!hasRecording}
+            onPlayPause={onPlayPause}
+            onSeekBack={onSeekBack}
+            onSeekForward={onSeekForward}
+            playAccessibilityLabel="録音の再生"
+            pauseAccessibilityLabel="一時停止"
+          />
+        </View>
       </View>
     </View>
   );
@@ -86,16 +86,49 @@ export function RecordingPane({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    padding: 12,
+    margin: 8,
+    marginTop: 4,
+    padding: 14,
+    backgroundColor: '#ffffff',
+    borderRadius: 20,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.06,
+    shadowRadius: 8,
+    elevation: 2,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 8,
+  },
+  headerDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: RECORDING_COLOR,
+  },
+  headerText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#616161',
+    letterSpacing: 0.5,
   },
   waveformArea: {
     flex: 2,
+    backgroundColor: '#f7f8fa',
+    borderRadius: 14,
+    padding: 8,
+    marginBottom: 10,
   },
   controlsArea: {
     flex: 1,
     flexDirection: 'column',
+    gap: 10,
   },
   recordRow: {
+    flex: 2,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',

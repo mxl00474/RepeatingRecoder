@@ -44,11 +44,14 @@ export function PlaybackRateControls({
 
 const styles = StyleSheet.create({
   container: {
-    gap: 2,
+    flex: 1,
+    justifyContent: 'center',
+    gap: 4,
   },
   label: {
-    color: '#616161',
+    color: '#9e9e9e',
     fontSize: 11,
+    fontWeight: '600',
   },
   rateRow: {
     flexDirection: 'row',
@@ -56,16 +59,18 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   rateButton: {
-    paddingVertical: 4,
-    paddingHorizontal: 12,
-    borderRadius: 8,
-    backgroundColor: '#eeeeee',
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: 6,
+    borderRadius: 10,
+    backgroundColor: '#eef1f4',
   },
   rateButtonActive: {
     backgroundColor: '#1e88e5',
   },
   rateText: {
-    color: '#424242',
+    color: '#37474f',
+    fontWeight: '500',
   },
   rateTextActive: {
     color: '#ffffff',

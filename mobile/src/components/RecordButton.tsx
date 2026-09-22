@@ -71,10 +71,15 @@ const styles = StyleSheet.create({
   button: {
     width: 72,
     height: 72,
-    borderRadius: 8,
-    backgroundColor: '#e0e0e0',
+    borderRadius: 18,
+    backgroundColor: '#eef1f4',
     alignItems: 'center',
     justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+    elevation: 2,
   },
   stopIcon: {
     width: 22,
