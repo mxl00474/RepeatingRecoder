@@ -6,8 +6,6 @@ import type { WaveformData } from '../types/WaveformData';
 import type { RecordingStatus } from '../types/RecordingState';
 
 export interface RecordingPaneProps {
-  /** ペイン全体の目安高さ(px)。画面の実測サイズから`MainScreen`が計算して渡す。 */
-  paneHeight: number;
   waveform: WaveformData;
   positionMs: number;
   durationMs: number;
@@ -26,24 +24,15 @@ const RECORDING_COLOR = '#fb8c00';
 /** 再生位置バーの色(練習音声・録音音声で共通の赤に統一)。 */
 const POSITION_COLOR = '#e53935';
 
-const PADDING = 12;
-/** 波形表示エリア:操作パネル表示エリア = 3:1(`PracticePane` と統一。
- * `functional-design.md`「画面レイアウト」参照。機種によりflexの比率解決が
- * 不安定になることがあるため、`paneHeight` からpx単位で明示的に計算する)。 */
-const WAVEFORM_RATIO = 0.75;
 /**
- * 録音ボタン(72px四方の正方形ボタン)の行の目安高さ(内容が収まる最小限の
- * 固定px)。実際の高さがこれを下回ることはない(`minHeight`で指定し、
- * はみ出しても`MainScreen`のScrollViewでスクロールして辿り着けるように
- * する。領域が狭いからと`overflow:hidden`で切り取るとボタンが完全に
- * 見えなくなってしまうため、切り取りは行わない)。
+ * 録音側の波形+操作ボタンをまとめたペイン(画面下半分)。
+ *
+ * 高さはすべて`flex`比率で指定し、固定pxには頼らない(`PracticePane`と
+ * 統一。画面サイズに関わらず必ず1画面に収まるようにするため)。
+ * 波形表示エリア:操作パネル表示エリア = 2:1、操作パネル内は録音済み音声が
+ * ある場合 録音ボタン:再生系ボタン = 2:3、ない場合は録音ボタンのみで全体を使う。
  */
-const RECORD_ROW_HEIGHT_WITH_TRANSPORT = 88;
-const MIN_TRANSPORT_HEIGHT = 40;
-
-/** 録音側の波形+操作ボタンをまとめたペイン(画面下半分)。 */
 export function RecordingPane({
-  paneHeight,
   waveform,
   positionMs,
   durationMs,
@@ -54,23 +43,9 @@ export function RecordingPane({
   onSeekBack,
   onSeekForward,
 }: RecordingPaneProps) {
-  const contentHeight = Math.max(paneHeight - PADDING * 2, 0);
-  const waveformHeight = contentHeight * WAVEFORM_RATIO;
-  const controlsHeight = contentHeight * (1 - WAVEFORM_RATIO);
-  const recordRowHeight = hasRecording
-    ? RECORD_ROW_HEIGHT_WITH_TRANSPORT
-    : controlsHeight;
-  const transportHeight = Math.max(
-    controlsHeight - recordRowHeight,
-    MIN_TRANSPORT_HEIGHT
-  );
-
   return (
-    <View
-      testID="recording-pane"
-      style={[styles.container, { minHeight: paneHeight }]}
-    >
-      <View style={{ minHeight: waveformHeight }}>
+    <View testID="recording-pane" style={styles.container}>
+      <View style={styles.waveformArea}>
         <WaveformView
           testID="recording-waveform"
           waveform={waveform}
@@ -81,12 +56,17 @@ export function RecordingPane({
           hasContent={durationMs > 0}
         />
       </View>
-      <View style={{ minHeight: controlsHeight }}>
-        <View style={[styles.recordRow, { minHeight: recordRowHeight }]}>
+      <View style={styles.controlsArea}>
+        <View
+          style={[
+            styles.recordRow,
+            { flex: hasRecording ? 2 : 5 },
+          ]}
+        >
           <RecordButton status={status} onPress={onRecordButtonPress} />
         </View>
         {hasRecording && (
-          <View style={{ minHeight: transportHeight }}>
+          <View style={styles.transportWrapper}>
             <TransportControls
               idPrefix="recording-"
               isPlaying={status === 'playing'}
@@ -105,11 +85,22 @@ export function RecordingPane({
 
 const styles = StyleSheet.create({
   container: {
-    padding: PADDING,
+    flex: 1,
+    padding: 12,
+  },
+  waveformArea: {
+    flex: 2,
+  },
+  controlsArea: {
+    flex: 1,
+    flexDirection: 'column',
   },
   recordRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  transportWrapper: {
+    flex: 3,
   },
 });

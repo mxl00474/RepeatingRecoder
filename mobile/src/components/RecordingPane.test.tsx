@@ -12,7 +12,6 @@ function renderPane(
   overrides: Partial<React.ComponentProps<typeof RecordingPane>> = {}
 ) {
   const props: React.ComponentProps<typeof RecordingPane> = {
-    paneHeight: 400,
     waveform: WAVEFORM,
     positionMs: 0,
     durationMs: 0,

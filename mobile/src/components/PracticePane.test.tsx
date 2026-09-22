@@ -13,7 +13,6 @@ function renderPane(
   overrides: Partial<React.ComponentProps<typeof PracticePane>> = {}
 ) {
   const props: React.ComponentProps<typeof PracticePane> = {
-    paneHeight: 400,
     waveform: WAVEFORM,
     positionMs: 1_000,
     durationMs: 10_000,
