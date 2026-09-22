@@ -32,8 +32,13 @@ const POSITION_UPDATE_INTERVAL_MS = 100;
  * 録音中の振幅値(メータリング)のポーリング間隔。`recordingStatusUpdate`
  * イベントのペイロード(`RecordingStatus`)にはメータリング値が含まれないため、
  * `recorder.getStatus()`(`RecorderState.metering`)を定期的にポーリングする。
+ *
+ * 波形バーの本数(`TARGET_WAVEFORM_SAMPLE_COUNT`)をいくら増やしても、
+ * 元となる振幅データの点数がこの間隔で決まる(例: 100msだと5秒の録音で
+ * 約50点しか取得できない)ため、短い録音の波形が粗く見える原因になっていた
+ * (PR #10レビュー)。間隔を短縮し、実データの解像度自体を上げる。
  */
-const METERING_POLL_INTERVAL_MS = 100;
+const METERING_POLL_INTERVAL_MS = 30;
 
 async function waitUntilLoaded(player: AudioPlayer): Promise<void> {
   const startedAt = Date.now();
