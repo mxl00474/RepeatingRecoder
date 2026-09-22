@@ -123,10 +123,15 @@ export class ExpoAudioEngine implements AudioEngine {
 
     return {
       stop: async () => {
+        // `recorder.stop()` を呼んだ後は `currentTime` がリセットされうるため、
+        // 停止前(録音がまだアクティブな間)に経過時間を読み取っておく。
+        // 停止後に読むと常に0になり、`durationMs > 0` を条件とする再生系
+        // コントロールの表示判定(`hasRecording`)が成立しなくなる。
+        const durationMs = Math.round(recorder.currentTime * 1000);
         await recorder.stop();
         return {
           fileUri: recorder.uri ?? '',
-          durationMs: Math.round(recorder.currentTime * 1000),
+          durationMs,
         };
       },
       onDurationChange: (listener) => {
