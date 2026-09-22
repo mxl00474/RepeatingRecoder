@@ -1,0 +1,101 @@
+# タスクリスト
+
+## 🚨 タスク完全完了の原則
+
+**このファイルの全タスクが完了するまで作業を継続すること**
+
+### 必須ルール
+- **全てのタスクを`[x]`にすること**
+- 「時間の都合により別タスクとして実施予定」は禁止
+- 「実装が複雑すぎるため後回し」は禁止
+- 未完了タスク(`[ ]`)を残したまま作業を終了しない
+
+### タスクスキップが許可される唯一のケース
+以下の技術的理由に該当する場合のみスキップ可能:
+- 実装方針の変更により、機能自体が不要になった
+- アーキテクチャ変更により、別の実装方法に置き換わった
+- 依存関係の変更により、タスクが実行不可能になった
+
+---
+
+## フェーズ1: 振幅抽出ロジック(純粋関数)の実装
+
+- [x] `mobile/src/services/pcmAmplitudeExtractor.ts` を実装する
+  - [x] `AudioBuffer`相当の最小構造(`numberOfChannels`, `getChannelData`)を受け取り`number[]`を返す関数を実装
+  - [x] 空バッファ(チャンネル0/フレーム0)のガード処理を実装
+- [x] `mobile/src/services/pcmAmplitudeExtractor.test.ts` を実装する
+  - [x] モノラル・ステレオでのピーク抽出テスト
+  - [x] 無音・最大振幅(-1.0/1.0)のテスト
+  - [x] 空バッファのテスト
+  - [x] チャンネル間で異なる振幅から最大値が採用されることのテスト
+
+## フェーズ2: 依存関係とネイティブ設定の追加
+
+- [x] `react-native-audio-api` を `mobile/package.json` に依存として追加する(`npx expo install` または `npm install`)
+- [x] `mobile/app.json` の `plugins` に `react-native-audio-api` のConfig Pluginを、不要な権限・バックグラウンドモードを無効化した設定で追加する
+
+## フェーズ3: ExpoAudioDecoderの拡張
+
+- [x] `mobile/src/services/ExpoAudioDecoder.ts` を修正する
+  - [x] 非WAV拡張子の分岐で`decodeAudioData`(react-native-audio-api)を呼び出す
+  - [x] `extractAmplitudesFromAudioBuffer`で振幅配列に変換する
+  - [x] WAV分岐(既存の`parseWavPcmAmplitudes`呼び出し)は変更しない
+  - [x] ファイル先頭のコメント(制約の説明)を新しい実装内容に合わせて更新する
+
+## フェーズ4: 品質チェックと修正
+
+- [x] すべてのテストが通ることを確認
+  - [x] `npm test`(13ファイル・90テストすべて成功)
+- [x] リントエラーがないことを確認
+  - [x] `npm run lint`
+- [x] 型エラーがないことを確認
+  - [x] `npm run typecheck`
+- [x] ビルドが成功することを確認
+  - [x] `npm run build`
+- [x] カバレッジ閾値(80%)を満たすことを確認
+  - [x] `npm run test:coverage`(全体99.83% stmts / 98.07% branch。新規`pcmAmplitudeExtractor.ts`は100%)
+
+## フェーズ5: ドキュメント更新
+
+- [x] `docs/design/architecture.md`「音声再生・録音ライブラリの選定調査」の「実装済みの波形デコーダーの制約」節を、MP3/M4A対応済みである旨に更新する
+- [x] `.steering/20260921-product-requirement-mvp/requirements.md`「スコープ外」節のMP3/M4A波形表示に関する記述に、本対応で解消した旨の注記を追加する
+- [x] 実装後の振り返り(このファイルの下部に記録)
+
+---
+
+## 実装後の振り返り
+
+### 実装完了日
+2026-09-22
+
+### 対応したissue
+Issue #3「MP3/M4Aファイルの波形表示に対応する(P1最優先)」
+
+### 計画と実績の差分
+
+**計画と異なった点**:
+- Issueコメントで「まず調査、決定は調査結果を見てから」という明示的な要望があったため、当初のワークフロー(調査なしで即実装)を変更し、実装着手前にリポジトリオーナーへ2案(expo-audioのリアルタイム振幅取得 vs 専用デコードライブラリ)の調査結果を提示し、方向性の承認を得てから設計・実装フェーズに進んだ
+- 調査の過程で、当初issue本文に挙がっていなかった具体的なライブラリ候補(`react-native-audio-api` by Software Mansion)をWeb検索・npm/GitHubソース調査により特定し、これを専用デコードライブラリ案の実体として採用した
+- `react-native-audio-api`のConfig Pluginはデフォルトでバックグラウンド音声再生・Androidフォアグラウンドサービス関連の権限を追加する仕様だったため、本アプリの用途(ファイルデコードのみ、再生自体はexpo-audioが担当)には不要と判断し、`iosBackgroundMode: false`/`androidForegroundService: false`/`androidPermissions: []`を明示して最小権限に抑えた(設計時に想定していた以上に踏み込んだ設定調査が必要だった)
+
+**新たに必要になったタスク**:
+- なし(計画したタスクをそのまま実行できた)
+
+**技術的理由でスキップしたタスク**:
+- なし(全タスク完了)
+
+### 学んだこと
+
+**技術的な学び**:
+- `react-native-audio-api`の`decodeAudioData(fileUri)`はファイルパス文字列を直接受け取りPCM(`AudioBuffer`)を返すファイル単位の事前デコードAPIであり、既存の`WaveformService`が採用する「ファイルデコード→間引き」設計とインターフェースレベルで完全に一致した。これにより`AudioDecoder`インターフェース自体は無変更のまま、`ExpoAudioDecoder`内部の分岐追加のみで対応でき、`WaveformService`/`PracticePlaybackController`/`RecordingController`/`App.tsx`への変更が一切不要だった(依存性逆転の設計が効果を発揮した例)
+- `expo-audio`の`useAudioSampleListener`はGitHub上でAndroid非動作(#40946)・不正なPCMデータ(#41779)等の未解決issueが複数あり、2026年9月時点では本番採用のリスクが高いことが分かった。加えて「リアルタイム振幅取得」という方式自体が「再生前に全波形表示」という本アプリのUX要件と根本的に相性が悪い(再生済み範囲しか取得できない)ことも、実装前の調査で判明した重要な制約だった
+- `react-native-audio-api`はnpmのpeerDependenciesMetaで`react-native-worklets`をoptionalと明記しており、リアルタイムのオーディオグラフ/ワークレット機能を使わない(`decodeAudioData`のみ利用する)本用途では追加不要と判断できた。npmレジストリのメタデータやパッケージのソースコードを直接確認することで、ドキュメントの要約だけでは分からない正確な依存関係を把握できた
+- ライブラリが公式に提供するJestモック(`react-native-audio-api/jest`相当、`decodeAudioData`が常に無音のAudioBufferを返す実装)の存在を確認したが、実際に使う`decodeAudioData`呼び出し自体は`ExpoAudioDecoder.ts`という「配線コード」に閉じ込め、振幅抽出という実質的なロジックは`pcmAmplitudeExtractor.ts`という純粋関数に分離してテストする方針を貫いた(既存の`wavPcmParser.ts`と同じパターン)。これにより、ネイティブ依存を持ち込みつつも実機なしで決定的にテスト可能な範囲を最大化できた
+
+**プロセス上の改善点**:
+- Issueコメントに「調査してから決めたい」という明確な意思決定要求があった場合に、自動実行ワークフローの「決して停止しない」原則よりもユーザー(issue起票者)の意思決定権を優先したのは適切な判断だった。調査結果を先に提示したことで、手戻りのリスクを避けつつユーザーの合意形成ができた
+- 実装順序を「純粋関数(ロジック)を先に実装・テスト→依存追加→配線コード修正」とすることで、依存関係の追加(ネットワークアクセスを伴う操作)より前にロジックの正しさを検証でき、後工程のリスクを下げられた
+
+### 次回への改善提案
+- 次回、実機/シミュレータが使える環境でMP3/M4Aファイルの波形表示を実際に検証すること。具体的には: (1) 実際のMP3/M4Aファイルで`decodeAudioData`が正しくPCMを返すか、(2) New Architecture(Fabric/TurboModules)環境で`react-native-audio-api`がクラッシュしないか(姉妹プロジェクトで`react-native-track-player`のNew Architecture非互換クラッシュが実際に発生した前例があるため特に注意)、(3) PRDの「波形描画2秒以内」の非機能要件を数分程度の音声ファイルで実測できるか、を確認すること
+- Config Pluginのオプション(`iosBackgroundMode`/`androidForegroundService`等)は`npx expo prebuild`でネイティブプロジェクトを生成して初めて実際の設定内容(Info.plist/AndroidManifestの差分)を確認できる。次回実機検証時にprebuild結果を確認し、意図しない権限・設定が追加されていないか確かめること

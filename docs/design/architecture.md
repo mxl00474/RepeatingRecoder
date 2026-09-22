@@ -24,6 +24,7 @@
 | **expo-audio** (採用) | ~57.0.5 | 音声の再生(速度変更・シーク含む)・録音 | 詳細は下記「音声再生・録音ライブラリの選定調査」を参照 |
 | expo-document-picker | ~57.0.2 | 練習用音声ファイルの選択(PRD「端末内の音声ファイルを選択して読み込める」) | Expo公式のファイル選択API |
 | expo-file-system | ~57.0.7 | 録音ファイルの削除(使い捨て仕様)、WAV波形デコード時のバイト列読み取り | `File` クラスの `bytes()`/`delete()` を利用 |
+| **react-native-audio-api** (採用) | ^0.13.5 | MP3/M4A(圧縮コーデック)のPCMデコード(波形生成用) | Issue #3対応。詳細は下記「音声再生・録音ライブラリの選定調査」内「MP3/M4A波形デコード方式の選定」を参照 |
 | react-native-svg | 15.15.4 | 波形の描画 | ネイティブSVGレンダリングにより、間引き済み波形データを軽量に描画できる |
 | React Hooks (標準) + Context API | React Native同梱 | アプリ内状態管理(再生状態・録音状態) | MVPで管理する状態は限定的(再生系・録音系の2系統)であり、Redux等の外部状態管理ライブラリを導入するコストに見合わないため |
 | Vitest | ^2.0.0 | ユニット/統合テスト | プロジェクト標準(CLAUDE.md記載)。`react-native`/`react-native-svg` はテスト実行時のみ軽量モックにエイリアス差し替え、コンポーネントの描画検証には(React Native Testing Libraryではなく)`react-test-renderer` を使用する。CLIサンドボックス環境でのMetro/Jestツールチェーン非依存の技術的制約による判断。詳細は `.steering/20260921-product-requirement-mvp/design.md`「技術的判断」参照 |
@@ -67,7 +68,11 @@ React Native 0.76以降はNew Architectureがデフォルト有効(0.82以降は
 
 **波形生成方式の決定**: 機能設計書で設計した「ファイルデコード→間引き」方式(`WaveformService`)を正式採用する。`expo-audio`の`isMeteringEnabled`/`useAudioSampleListener`によるリアルタイム振幅取得は、実装後に`WaveformService`のパフォーマンスやUXが問題になった場合にのみ、代替・追加手段として検討する(実装をブロックする事前調査は行わない。まず動くものを作ることを優先する)。
 
-**実装済みの波形デコーダー(`ExpoAudioDecoder`)の制約**: `expo-file-system`でファイルバイト列を読み取り自前でパースする方式のため、非圧縮PCM形式であるWAVのみ対応する(`services/wavPcmParser.ts`)。MP3/M4A(圧縮コーデック)はサンプル単位のデコードに専用のネイティブデコーダーが必要であり、MVPのスコープ(CLIサンドボックス環境・実機検証なしでの実装)では未対応。ただし**再生自体(読み込み・再生・シーク・速度変更)はMP3/M4Aも含めexpo-audioが正しく処理する**ため、`PracticePlaybackController`/`RecordingController`は波形生成が失敗しても空の波形にフォールバックして処理を継続し、PRDのP0要件(MP3/WAV/M4Aの読み込み・再生)自体は満たす設計としている。MP3/M4Aの波形表示対応はP1で検討する。
+**実装済みの波形デコーダー(`ExpoAudioDecoder`)の制約**: WAV(非圧縮PCM)は`expo-file-system`でファイルバイト列を読み取り自前でパースする(`services/wavPcmParser.ts`)。MP3/M4A(圧縮コーデック)は専用ライブラリ**`react-native-audio-api`**(Software Mansion製)の`decodeAudioData`でPCM(`AudioBuffer`、内部でFFmpegデコード)にデコードし、`services/pcmAmplitudeExtractor.ts`で振幅データに変換する(Issue #3対応、`.steering/20260922-mp3-m4a-waveform-decoding/`参照)。両経路とも`PracticePlaybackController`/`RecordingController`は波形生成が失敗した場合に空の波形へフォールバックして処理を継続する設計を維持している。
+
+**MP3/M4A波形デコード方式の選定(Issue #3)**: `expo-audio`の`useAudioSampleListener`/`isMeteringEnabled`によるリアルタイム振幅取得も候補だったが、(1) 再生前に全波形を表示するという要件を満たせず(再生済み範囲しか振幅を取得できない)、(2) Android側で`useAudioSampleListener`が発火しない等の未解決issueが複数存在し信頼性に懸念があったため不採用とした。`react-native-audio-api`はファイル単位の事前デコードAPIであり、既存の`WaveformService`の「ファイルデコード→間引き」設計をそのまま維持できること、New Architecture対応・Expo Config Plugin提供があることから採用した。Config Pluginは本アプリで不要なバックグラウンド音声再生・フォアグラウンドサービスを`iosBackgroundMode: false`/`androidForegroundService: false`/`androidPermissions: []`で無効化している。
+
+**残課題**: 依存追加・デコードロジック・設定変更はネットワークアクセスのみで完結するため本セッション(CLIサンドボックス環境)で実装・単体テストまで完了したが、実機での動作検証(MP3/M4Aファイルが実際に正しくデコードされ波形表示されるか、New Architecture非互換の有無、PRDの「波形描画2秒以内」要件の実測)は未実施。次回、実機が使える環境での検証が必要。
 
 **残課題(実装着手時に確認)**:
 - New Architecture対応について公式ドキュメントに明記がないため、実装着手時に最新READMEで再確認する → 実装時点(2026-09-21、expo-audio ~57.0.5)では明記した非互換情報は見つからなかったが、実機/シミュレータでの動作確認は本セッション(CLIサンドボックス環境)では実施できていない。次回実機検証時に優先的に確認すること

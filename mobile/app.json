@@ -13,7 +13,9 @@
       }
     },
     "android": {
-      "permissions": ["RECORD_AUDIO"]
+      "permissions": [
+        "RECORD_AUDIO"
+      ]
     },
     "plugins": [
       [
@@ -23,7 +25,15 @@
         }
       ],
       "./plugins/withAndroidApplicationIdSuffix",
-      "./plugins/withGradleParallelDisabled"
+      "./plugins/withGradleParallelDisabled",
+      [
+        "react-native-audio-api",
+        {
+          "iosBackgroundMode": false,
+          "androidForegroundService": false,
+          "androidPermissions": []
+        }
+      ]
     ]
   }
 }
