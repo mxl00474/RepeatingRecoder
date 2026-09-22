@@ -2,7 +2,7 @@ import { View, TouchableOpacity, StyleSheet } from 'react-native';
 import Svg, { Path, Rect } from 'react-native-svg';
 
 const ICON_SIZE = 26;
-const ICON_COLOR = '#37474f';
+const ICON_COLOR = '#ffffff';
 
 /** 再生アイコン(▶)。Unicode文字は端末のフォントによって字形内で上下中央に
  * 描画されないことがある(Galaxy Fold7の展開画面で顕著に確認された)ため、
@@ -50,7 +50,7 @@ export interface TransportControlsProps {
   onSeekForward: () => void;
   /** testIDの接頭辞(練習音声/録音音声で異なるtestIDにするため)。 */
   idPrefix?: string;
-  /** 中央の再生/一時停止ボタンの強調色(練習音声/録音音声で色分け)。 */
+  /** 3ボタンの背景色。 */
   accentColor?: string;
   /** trueの場合、全ボタンを無効化しグレーアウト表示する(録音音声が未生成の場合等)。 */
   disabled?: boolean;
@@ -65,7 +65,8 @@ const DEFAULT_ACCENT_COLOR = '#1e88e5';
 /**
  * 戻る(-10秒)/再生・一時停止/進む(+10秒)の3ボタンを横幅いっぱい・3等分・
  * 大型で表示する再生系コントロール(練習音声・録音音声で共通利用)。
- * 中央の再生/一時停止ボタンのみ`accentColor`で強調し、視認性を高める。
+ * 3ボタンとも`accentColor`背景に統一する(アプリ全体でボタンの色を揃える
+ * ため)。中央の再生/一時停止ボタンのみ影を付けて主操作であることを示す。
  */
 export function TransportControls({
   isPlaying,
@@ -87,7 +88,11 @@ export function TransportControls({
         accessibilityLabel={seekBackAccessibilityLabel}
         accessibilityState={{ disabled }}
         disabled={disabled}
-        style={[styles.button, disabled && styles.buttonDisabled]}
+        style={[
+          styles.button,
+          { backgroundColor: accentColor },
+          disabled && styles.buttonDisabled,
+        ]}
         onPress={onSeekBack}
       >
         <RewindIcon color={ICON_COLOR} />
@@ -118,7 +123,11 @@ export function TransportControls({
         accessibilityLabel={seekForwardAccessibilityLabel}
         accessibilityState={{ disabled }}
         disabled={disabled}
-        style={[styles.button, disabled && styles.buttonDisabled]}
+        style={[
+          styles.button,
+          { backgroundColor: accentColor },
+          disabled && styles.buttonDisabled,
+        ]}
         onPress={onSeekForward}
       >
         <FastForwardIcon color={ICON_COLOR} />
@@ -141,7 +150,6 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#eef1f4',
     borderRadius: 14,
   },
   playButton: {

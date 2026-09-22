@@ -144,11 +144,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     flex: 1,
-    backgroundColor: '#eef1f4',
+    backgroundColor: PRACTICE_COLOR,
     borderRadius: 12,
   },
   selectButtonText: {
-    color: '#37474f',
+    color: '#ffffff',
     fontWeight: '600',
     fontSize: 14,
   },

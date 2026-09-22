@@ -7,7 +7,7 @@ export interface RecordButtonProps {
   onPress: () => void;
 }
 
-const ICON_COLOR = '#424242';
+const ICON_COLOR = '#ffffff';
 
 /** シンプルな線画のマイクアイコン(OS標準の録音アプリ等でよく使われる形状)。 */
 function MicIcon() {
@@ -76,7 +76,7 @@ const styles = StyleSheet.create({
     height: '100%',
     aspectRatio: 1,
     borderRadius: 18,
-    backgroundColor: '#eef1f4',
+    backgroundColor: '#1e88e5',
     alignItems: 'center',
     justifyContent: 'center',
     shadowColor: '#000',
