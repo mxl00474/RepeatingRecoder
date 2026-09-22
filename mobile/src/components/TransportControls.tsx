@@ -64,7 +64,9 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     width: '100%',
-    flex: 1,
+    // 親要素の高さ解決が機種によって不安定になることがあるため、flexで
+    // 伸縮させず固定の高さにする(元のテキストボタンの約3倍の目安)。
+    height: 96,
     gap: 4,
   },
   button: {

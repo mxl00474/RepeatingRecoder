@@ -6,6 +6,8 @@ import type { WaveformData } from '../types/WaveformData';
 import type { RecordingStatus } from '../types/RecordingState';
 
 export interface RecordingPaneProps {
+  /** ペイン全体の高さ(px)。画面の実測サイズから`MainScreen`が計算して渡す。 */
+  paneHeight: number;
   waveform: WaveformData;
   positionMs: number;
   durationMs: number;
@@ -24,12 +26,15 @@ const RECORDING_COLOR = '#fb8c00';
 /** 再生位置バーの色(練習音声・録音音声で共通の赤に統一)。 */
 const POSITION_COLOR = '#e53935';
 
-/**
- * 録音側の波形+操作ボタンをまとめたペイン(画面下半分)。
- * ペイン内は波形表示エリア:操作パネル表示エリア = 3:1 の比率で分割する
- * (`PracticePane` と統一。`functional-design.md`「画面レイアウト」参照)。
- */
+const PADDING = 12;
+/** 波形表示エリア:操作パネル表示エリア = 3:1(`PracticePane` と統一。
+ * `functional-design.md`「画面レイアウト」参照。機種によりflexの比率解決が
+ * 不安定になることがあるため、`paneHeight` からpx単位で明示的に計算する)。 */
+const WAVEFORM_RATIO = 0.75;
+
+/** 録音側の波形+操作ボタンをまとめたペイン(画面下半分)。 */
 export function RecordingPane({
+  paneHeight,
   waveform,
   positionMs,
   durationMs,
@@ -40,9 +45,13 @@ export function RecordingPane({
   onSeekBack,
   onSeekForward,
 }: RecordingPaneProps) {
+  const contentHeight = Math.max(paneHeight - PADDING * 2, 0);
+  const waveformHeight = contentHeight * WAVEFORM_RATIO;
+  const controlsHeight = contentHeight * (1 - WAVEFORM_RATIO);
+
   return (
-    <View testID="recording-pane" style={styles.container}>
-      <View style={styles.waveformArea}>
+    <View testID="recording-pane" style={[styles.container, { height: paneHeight }]}>
+      <View style={{ height: waveformHeight }}>
         <WaveformView
           testID="recording-waveform"
           waveform={waveform}
@@ -53,22 +62,20 @@ export function RecordingPane({
           hasContent={durationMs > 0}
         />
       </View>
-      <View style={styles.controlsArea}>
+      <View style={[styles.controlsArea, { height: controlsHeight }]}>
         <View style={styles.recordRow}>
           <RecordButton status={status} onPress={onRecordButtonPress} />
         </View>
         {hasRecording && (
-          <View style={styles.transportWrapper}>
-            <TransportControls
-              idPrefix="recording-"
-              isPlaying={status === 'playing'}
-              onPlayPause={onPlayPause}
-              onSeekBack={onSeekBack}
-              onSeekForward={onSeekForward}
-              playAccessibilityLabel="録音の再生"
-              pauseAccessibilityLabel="一時停止"
-            />
-          </View>
+          <TransportControls
+            idPrefix="recording-"
+            isPlaying={status === 'playing'}
+            onPlayPause={onPlayPause}
+            onSeekBack={onSeekBack}
+            onSeekForward={onSeekForward}
+            playAccessibilityLabel="録音の再生"
+            pauseAccessibilityLabel="一時停止"
+          />
         )}
       </View>
     </View>
@@ -77,24 +84,15 @@ export function RecordingPane({
 
 const styles = StyleSheet.create({
   container: {
-    flex: 1,
-    padding: 12,
-  },
-  waveformArea: {
-    flex: 3,
+    padding: PADDING,
   },
   controlsArea: {
-    flex: 1,
-    flexDirection: 'column',
+    justifyContent: 'space-between',
   },
   recordRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     marginVertical: 4,
-  },
-  transportWrapper: {
-    flex: 1,
-    marginTop: 8,
   },
 });

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, StyleSheet, View } from 'react-native';
+import { Alert, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PracticePane } from '../components/PracticePane';
 import { RecordingPane } from '../components/RecordingPane';
@@ -35,6 +35,11 @@ export function MainScreen({
   openAppSettings,
 }: MainScreenProps) {
   const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
+  // 画面全体の実測サイズから安全領域を除いた残りを、練習音声・録音音声の
+  // 2ペインで1:1に分割する。flexの比率指定だけに頼ると、機種によっては
+  // 意図した比率で解決されないことがあるため、pxで明示的に計算する。
+  const paneHeight = Math.max((windowHeight - insets.top - insets.bottom) / 2, 0);
   const [playbackState, setPlaybackState] = useState<PlaybackState>(() =>
     practicePlaybackController.getState()
   );
@@ -215,6 +220,7 @@ export function MainScreen({
       ]}
     >
       <PracticePane
+        paneHeight={paneHeight}
         waveform={practiceWaveform}
         positionMs={playbackState.positionMs}
         durationMs={playbackState.durationMs}
@@ -228,6 +234,7 @@ export function MainScreen({
         onSelectFile={handleSelectPracticeFile}
       />
       <RecordingPane
+        paneHeight={paneHeight}
         waveform={recordingWaveform}
         positionMs={recordingState.positionMs}
         durationMs={recordingState.durationMs}

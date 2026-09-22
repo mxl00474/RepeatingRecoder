@@ -6,6 +6,8 @@ import type { WaveformData } from '../types/WaveformData';
 import type { PlaybackStatus, PlaybackRate } from '../types/PlaybackState';
 
 export interface PracticePaneProps {
+  /** ペイン全体の高さ(px)。画面の実測サイズから`MainScreen`が計算して渡す。 */
+  paneHeight: number;
   waveform: WaveformData;
   positionMs: number;
   durationMs: number;
@@ -26,14 +28,23 @@ const PRACTICE_COLOR = '#1e88e5';
 /** 再生位置バーの色(練習音声・録音音声で共通の赤に統一)。 */
 const POSITION_COLOR = '#e53935';
 
-/**
- * 練習音声側の波形+操作ボタンをまとめたペイン(画面上半分)。
- * ペイン内は波形表示エリア:操作パネル表示エリア = 3:1 の比率で分割する。
- */
+const PADDING = 12;
+/** 波形表示エリア:操作パネル表示エリア = 3:1(機種によりflexの比率解決が
+ * 不安定になることがあるため、`paneHeight` からpx単位で明示的に計算する)。 */
+const WAVEFORM_RATIO = 0.75;
+
+/** 練習音声側の波形+操作ボタンをまとめたペイン(画面上半分)。 */
 export function PracticePane(props: PracticePaneProps) {
+  const contentHeight = Math.max(props.paneHeight - PADDING * 2, 0);
+  const waveformHeight = contentHeight * WAVEFORM_RATIO;
+  const controlsHeight = contentHeight * (1 - WAVEFORM_RATIO);
+
   return (
-    <View testID="practice-pane" style={styles.container}>
-      <View style={styles.waveformArea}>
+    <View
+      testID="practice-pane"
+      style={[styles.container, { height: props.paneHeight }]}
+    >
+      <View style={{ height: waveformHeight }}>
         <WaveformView
           testID="practice-waveform"
           waveform={props.waveform}
@@ -45,15 +56,13 @@ export function PracticePane(props: PracticePaneProps) {
           onSeek={props.onSeek}
         />
       </View>
-      <View style={styles.controlsArea}>
-        <View style={styles.transportWrapper}>
-          <TransportControls
-            isPlaying={props.status === 'playing'}
-            onPlayPause={props.onPlayPause}
-            onSeekBack={props.onSeekBack}
-            onSeekForward={props.onSeekForward}
-          />
-        </View>
+      <View style={[styles.controlsArea, { height: controlsHeight }]}>
+        <TransportControls
+          isPlaying={props.status === 'playing'}
+          onPlayPause={props.onPlayPause}
+          onSeekBack={props.onSeekBack}
+          onSeekForward={props.onSeekForward}
+        />
         <PlaybackRateControls
           playbackRate={props.playbackRate}
           onChangeRate={props.onChangeRate}
@@ -72,18 +81,10 @@ export function PracticePane(props: PracticePaneProps) {
 
 const styles = StyleSheet.create({
   container: {
-    flex: 1,
-    padding: 12,
-  },
-  waveformArea: {
-    flex: 3,
+    padding: PADDING,
   },
   controlsArea: {
-    flex: 1,
-    flexDirection: 'column',
-  },
-  transportWrapper: {
-    flex: 1,
+    justifyContent: 'space-between',
   },
   selectButton: {
     alignItems: 'center',
