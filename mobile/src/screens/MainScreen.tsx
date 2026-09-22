@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, StyleSheet, useWindowDimensions, View } from 'react-native';
+import {
+  Alert,
+  ScrollView,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PracticePane } from '../components/PracticePane';
 import { RecordingPane } from '../components/RecordingPane';
@@ -219,35 +225,47 @@ export function MainScreen({
         { paddingTop: insets.top, paddingBottom: insets.bottom },
       ]}
     >
-      <PracticePane
-        paneHeight={paneHeight}
-        waveform={practiceWaveform}
-        positionMs={playbackState.positionMs}
-        durationMs={playbackState.durationMs}
-        status={playbackState.status}
-        playbackRate={playbackState.playbackRate}
-        onSeek={handleSeek}
-        onPlayPause={handlePracticePlayPause}
-        onSeekBack={handleSeekBack}
-        onSeekForward={handleSeekForward}
-        onChangeRate={handleChangeRate}
-        onSelectFile={handleSelectPracticeFile}
-      />
-      <RecordingPane
-        paneHeight={paneHeight}
-        waveform={recordingWaveform}
-        positionMs={recordingState.positionMs}
-        durationMs={recordingState.durationMs}
-        status={recordingState.status}
-        hasRecording={
-          recordingState.status !== 'recording' &&
-          recordingState.durationMs > 0
-        }
-        onRecordButtonPress={handleRecordButtonPress}
-        onPlayPause={handleRecordingPlayPause}
-        onSeekBack={handleRecordingSeekBack}
-        onSeekForward={handleRecordingSeekForward}
-      />
+      {/*
+        1:1・3:1の比率はpx単位で計算して各ペインに割り当てているが、
+        機種差や実測値のズレで想定より内容が大きくなる可能性がある。
+        通常のViewだとその場合に要素が画面外に見えなくなってしまうため、
+        ScrollViewにして「はみ出しても必ずスクロールして辿り着ける」
+        ようにする(要素が完全に不可視になることを防ぐ安全策)。
+      */}
+      <ScrollView
+        testID="main-scroll-view"
+        showsVerticalScrollIndicator={false}
+      >
+        <PracticePane
+          paneHeight={paneHeight}
+          waveform={practiceWaveform}
+          positionMs={playbackState.positionMs}
+          durationMs={playbackState.durationMs}
+          status={playbackState.status}
+          playbackRate={playbackState.playbackRate}
+          onSeek={handleSeek}
+          onPlayPause={handlePracticePlayPause}
+          onSeekBack={handleSeekBack}
+          onSeekForward={handleSeekForward}
+          onChangeRate={handleChangeRate}
+          onSelectFile={handleSelectPracticeFile}
+        />
+        <RecordingPane
+          paneHeight={paneHeight}
+          waveform={recordingWaveform}
+          positionMs={recordingState.positionMs}
+          durationMs={recordingState.durationMs}
+          status={recordingState.status}
+          hasRecording={
+            recordingState.status !== 'recording' &&
+            recordingState.durationMs > 0
+          }
+          onRecordButtonPress={handleRecordButtonPress}
+          onPlayPause={handleRecordingPlayPause}
+          onSeekBack={handleRecordingSeekBack}
+          onSeekForward={handleRecordingSeekForward}
+        />
+      </ScrollView>
     </View>
   );
 }

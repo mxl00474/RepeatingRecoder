@@ -6,7 +6,7 @@ import type { WaveformData } from '../types/WaveformData';
 import type { RecordingStatus } from '../types/RecordingState';
 
 export interface RecordingPaneProps {
-  /** ペイン全体の高さ(px)。画面の実測サイズから`MainScreen`が計算して渡す。 */
+  /** ペイン全体の目安高さ(px)。画面の実測サイズから`MainScreen`が計算して渡す。 */
   paneHeight: number;
   waveform: WaveformData;
   positionMs: number;
@@ -32,12 +32,11 @@ const PADDING = 12;
  * 不安定になることがあるため、`paneHeight` からpx単位で明示的に計算する)。 */
 const WAVEFORM_RATIO = 0.75;
 /**
- * 録音ボタン(72px四方の正方形ボタン)の行は、割合で高さを決めると領域が
- * 狭い機種でボタン自体が`overflow:hidden`により欠けてしまう(実機検証で
- * 判明した不具合)。そのため録音済み音声があり再生系ボタンも表示する場合は
- * 録音ボタンの行に最小限の固定px高さを確保し、残りをすべて再生系ボタン
- * (TransportControls、文字を含まないため縮んでも視認性が保たれる)に
- * 割り当てる。録音済み音声がない場合は録音ボタンの行だけで全体を使う。
+ * 録音ボタン(72px四方の正方形ボタン)の行の目安高さ(内容が収まる最小限の
+ * 固定px)。実際の高さがこれを下回ることはない(`minHeight`で指定し、
+ * はみ出しても`MainScreen`のScrollViewでスクロールして辿り着けるように
+ * する。領域が狭いからと`overflow:hidden`で切り取るとボタンが完全に
+ * 見えなくなってしまうため、切り取りは行わない)。
  */
 const RECORD_ROW_HEIGHT_WITH_TRANSPORT = 88;
 const MIN_TRANSPORT_HEIGHT = 40;
@@ -59,7 +58,7 @@ export function RecordingPane({
   const waveformHeight = contentHeight * WAVEFORM_RATIO;
   const controlsHeight = contentHeight * (1 - WAVEFORM_RATIO);
   const recordRowHeight = hasRecording
-    ? Math.min(RECORD_ROW_HEIGHT_WITH_TRANSPORT, controlsHeight)
+    ? RECORD_ROW_HEIGHT_WITH_TRANSPORT
     : controlsHeight;
   const transportHeight = Math.max(
     controlsHeight - recordRowHeight,
@@ -69,9 +68,9 @@ export function RecordingPane({
   return (
     <View
       testID="recording-pane"
-      style={[styles.container, { height: paneHeight }]}
+      style={[styles.container, { minHeight: paneHeight }]}
     >
-      <View style={{ height: waveformHeight, overflow: 'hidden' }}>
+      <View style={{ minHeight: waveformHeight }}>
         <WaveformView
           testID="recording-waveform"
           waveform={waveform}
@@ -82,12 +81,12 @@ export function RecordingPane({
           hasContent={durationMs > 0}
         />
       </View>
-      <View style={{ height: controlsHeight, overflow: 'hidden' }}>
-        <View style={[styles.recordRow, { height: recordRowHeight }]}>
+      <View style={{ minHeight: controlsHeight }}>
+        <View style={[styles.recordRow, { minHeight: recordRowHeight }]}>
           <RecordButton status={status} onPress={onRecordButtonPress} />
         </View>
         {hasRecording && (
-          <View style={{ height: transportHeight }}>
+          <View style={{ minHeight: transportHeight }}>
             <TransportControls
               idPrefix="recording-"
               isPlaying={status === 'playing'}
@@ -107,7 +106,6 @@ export function RecordingPane({
 const styles = StyleSheet.create({
   container: {
     padding: PADDING,
-    overflow: 'hidden',
   },
   recordRow: {
     flexDirection: 'row',
