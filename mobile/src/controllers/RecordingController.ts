@@ -95,10 +95,14 @@ export class RecordingController {
       if (!(error instanceof AudioLoadError)) {
         throw error;
       }
-      // 録音は常にexpo-audioの `RecordingPresets.HIGH_QUALITY`(拡張子.m4a)で
-      // 保存されるため、WAVのみ対応の`ExpoAudioDecoder`では波形生成が必ず
-      // 失敗する(既知の制約。architecture.md参照)。録音の再生自体は可能なため、
-      // 波形生成のみの失敗で自動再生フロー全体を止めない。
+      // 録音音声(常にexpo-audioの`RecordingPresets.HIGH_QUALITY`、拡張子.m4a)の
+      // 波形生成が失敗した場合。原因の切り分け(実機でのデコード失敗の詳細)が
+      // できるよう、Issue #3対応でエラー内容をログに残すようにした。録音の
+      // 再生自体は可能なため、波形生成のみの失敗で自動再生フロー全体を止めない。
+      console.warn(
+        `録音音声の波形生成に失敗しました: ${fileUri}`,
+        error.cause ?? error
+      );
       waveform = EMPTY_WAVEFORM;
     }
 
