@@ -28,7 +28,7 @@ RepeatingRecoder/
 │   # ios/ / android/ はコミットしない(Expo管理下・Continuous Native Generation。
 │   # 必要時に `npx expo prebuild` で自動生成。docs/design/architecture.md 参照)
 ├── backend/                    # Python FastAPI バックエンド(音響分析機能の解析API。Cloud Run で動作)
-│   ├── main.py                 # FastAPIアプリの生成・ルーター登録・例外ハンドラー
+│   ├── main.py                 # uvicorn のエントリーポイント(`src/app.py` の create_app() を呼ぶ)
 │   ├── src/                    # アプリケーションコード(詳細は「ディレクトリ詳細(`backend/`)」)
 │   ├── tests/                  # pytest(src/ と同じ構成でミラー配置)
 │   ├── pyproject.toml          # ruff / mypy / pytest の設定
@@ -78,8 +78,12 @@ mobile/src/
 │   ├── WaveformService.ts
 │   ├── WaveformService.test.ts
 │   ├── AnalysisApiClient.ts            # 音響分析機能
-│   ├── AppSettingsStore.ts             # 音響分析機能(送信同意・表示設定の保存)
-│   ├── spectrogramColormap.ts          # 音響分析機能(純粋関数)
+│   ├── AppSettingsStore.ts             # 音響分析機能(送信同意・表示設定の保存と解釈)
+│   ├── ExpoSettingsFile.ts             # 音響分析機能(settings.json の読み書き。ネイティブへの薄いアダプタ)
+│   ├── analysisConfig.ts               # 音響分析機能(SPECTROGRAM_RENDER_MODE、接続設定・リクエスト指定の生成)
+│   ├── base64.ts                       # 音響分析機能(スペクトログラムのデコード。純粋関数)
+│   ├── spectrogramColormap.ts          # 音響分析機能(turbo 配色への変換。純粋関数)
+│   ├── spectrogramGeometry.ts          # 音響分析機能(タイル分割・表示窓・座標変換。純粋関数)
 │   └── formantPath.ts                  # 音響分析機能 Phase 2(純粋関数)
 ├── hooks/
 │   └── useSeekResponder.ts             # 音響分析機能で新設(WaveformView/SpectrogramView共通のシーク処理)
@@ -99,6 +103,8 @@ mobile/src/
 ```
 
 > 音響分析機能で追加するファイルにも、既存ファイルと同様にテストファイル(`*.test.ts(x)`)をコロケーションする(上の図では省略)。Vitest で Skia を扱うため、`src/test/mocks/react-native-skia.ts` を追加し `vitest.config.ts` でエイリアスする(`react-native-svg` のモックと同じ方式)。
+>
+> テスト専用のヘルパーは `src/test/` に置く(例: `src/test/mainScreenTestUtils.tsx` = MainScreen の統合テストで共通に使う偽の Audio Engine・デコーダー)。音響分析機能の統合テストは `screens/MainScreen.analysis.integration.test.tsx` に分けている。
 
 ### screens/
 
@@ -193,7 +199,9 @@ controllers/
 - `WaveformService.ts`: 音声ファイルから波形データ(ダウンサンプリング・正規化)を生成する
 - `AnalysisApiClient.ts`(音響分析機能): 解析APIの呼び出し・レスポンス検証・エラー変換
 - `AppSettingsStore.ts`(音響分析機能): アプリ設定(音声送信への同意、ペインごとの表示モード、スペクトログラムの表示窓の長さ)の保存・取得(`expo-file-system`)
-- `spectrogramColormap.ts` / `formantPath.ts`(音響分析機能): 描画用データへの変換を行う純粋関数(camelCase。下記「命名規則」のユーティリティに該当)
+- `ExpoSettingsFile.ts`(音響分析機能): `settings.json` の読み書き(`ExpoAudioDecoder` と同様のネイティブへの薄いアダプタ。カバレッジ対象外)
+- `analysisConfig.ts`(音響分析機能): 表示方式の定数 `SPECTROGRAM_RENDER_MODE` と、環境変数からの接続設定・表示方式に応じたリクエスト指定の生成
+- `base64.ts` / `spectrogramColormap.ts` / `spectrogramGeometry.ts` / `formantPath.ts`(音響分析機能): 描画用データへの変換を行う純粋関数(camelCase。下記「命名規則」のユーティリティに該当)
 
 **命名規則**:
 - PascalCase + `Service` 接尾辞
@@ -276,11 +284,13 @@ backend/
 ├── src/
 │   ├── __init__.py
 │   ├── config.py                 # pydantic-settings の Settings(APIキー・上限値)
-│   ├── errors.py                 # ドメイン例外(AnalysisDomainError と派生クラス)
+│   ├── errors.py                 # アプリケーション例外(AppError と派生クラス。code のみを持ちHTTPに依存しない)
+│   ├── app.py                    # create_app(): ルーター・例外ハンドラー・ミドルウェア・/healthz の登録
 │   ├── api/
 │   │   ├── __init__.py
 │   │   ├── analysis_router.py    # POST /api/v1/analysis
-│   │   └── dependencies.py       # APIキー検証などの FastAPI 依存関係
+│   │   ├── dependencies.py       # APIキー検証などの FastAPI 依存関係
+│   │   └── error_handlers.py     # 例外 → HTTPエラーレスポンス(エラーコードとステータスの対応)
 │   ├── models/
 │   │   ├── __init__.py
 │   │   └── analysis.py           # Pydantic レスポンスモデル(camelCase エイリアス)

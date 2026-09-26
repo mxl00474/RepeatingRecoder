@@ -61,7 +61,7 @@ Issue本文の指示により、**フェーズ0(調査・ドキュメント作�
 
 ## フェーズ1: 技術検証(レビュー承認後に着手)
 
-- [ ] Android実機で録音した `.m4a` と、実際の練習音声(MP3/M4A)を PyAV でデコードできることをローカルで確認
+- [ ] Android実機で録音した `.m4a` と、実際の練習音声(MP3/M4A)を PyAV でデコードできることをローカルで確認(実機の録音ファイルが必要なため、ユーザー環境で実施。合成AAC/M4Aでのデコードはテスト済み)
 - [ ] 実際の英語音声で `benchmark/bench.py` 相当の処理を行い、スペクトログラム・フォルマントが妥当に見えることを確認(Praat の表示と目視比較)
 
 ## フェーズ2: バックエンド Phase 1(スペクトログラムAPI)
@@ -86,24 +86,24 @@ Issue本文の指示により、**フェーズ0(調査・ドキュメント作�
 
 ## フェーズ3: モバイル Phase 1(スペクトログラム表示)
 
-- [ ] 型定義追加(`SpectrogramData` / `AudioAnalysis` / `AnalysisState` / `DisplayMode` / `AnalysisError`)
-- [ ] `services/AnalysisApiClient.ts` + テスト(multipart送信、base64デコード、形状検証、エラー変換、タイムアウト、`warmUp`)
-- [ ] `services/AppSettingsStore.ts` + テスト(同意・表示モード・表示窓の保存と復元、ファイルなし・破損時の既定値)
-- [ ] `controllers/AnalysisController.ts` + テスト(キャッシュ、invalidate、古いレスポンスの破棄)
-- [ ] `services/spectrogramColormap.ts` + テスト
-- [ ] `hooks/useSeekResponder.ts` を `WaveformView` から切り出し + テスト(既存テストが通ること)
-- [ ] `@shopify/react-native-skia` 導入(`npx expo install`)、Vitest 用モック・エイリアス追加
-- [ ] `components/SpectrogramView.tsx` + テスト(タイル分割した画像・周波数目盛り・再生位置バー・ローディング・エラー/再試行)
-- [ ] 表示窓(既定3秒、1秒/3秒/10秒/全体)と再生位置への追従スクロール + テスト(表示窓の計算は純粋関数に切り出す)
-- [ ] `components/DisplayModeToggle.tsx` + テスト
-- [ ] `PracticePane` / `RecordingPane` に表示切替を統合 + テスト更新
-- [ ] `MainScreen` に同意ダイアログ・解析呼び出し・invalidate・ウォームアップを統合 + 統合テスト
-- [ ] 表示設定の復元(起動時)と、API未設定・同意なしの場合に波形で表示されることを確認 + 統合テスト
-- [ ] API URL/キー未設定時に切替UIを表示しないことを確認
-- [ ] `npm test`(カバレッジ80%以上)/ `npm run lint` / `npm run typecheck` が成功
-- [ ] `SPECTROGRAM_RENDER_MODE`(`'follow' | 'fit'`)で追従スクロール方式と間引き方式を切り替えられることを確認 + テスト
-- [ ] dev client を再ビルド(ネイティブ依存追加のため)し、Android実機で表示・シーク・待ち時間を確認
-- [ ] 切り戻しの判断基準(60秒で5秒以内・スクロールの引っかかり・メモリ)を実機で計測し、追従スクロール方式を続けるか判断して記録
+- [x] 型定義追加(`SpectrogramData` / `AudioAnalysis` / `AnalysisState` / `DisplayMode` / `AnalysisError`)
+- [x] `services/AnalysisApiClient.ts` + テスト(multipart送信、base64デコード、形状検証、エラー変換、タイムアウト、`warmUp`)
+- [x] `services/AppSettingsStore.ts` + テスト(同意・表示モード・表示窓の保存と復元、ファイルなし・破損時の既定値)
+- [x] `controllers/AnalysisController.ts` + テスト(キャッシュ、invalidate、古いレスポンスの破棄)
+- [x] `services/spectrogramColormap.ts` + テスト
+- [x] `hooks/useSeekResponder.ts` を `WaveformView` から切り出し + テスト(既存テストが通ること)
+- [x] `@shopify/react-native-skia` 導入(`npx expo install` で 2.6.2)、Vitest 用モック・エイリアス追加
+- [x] `components/SpectrogramView.tsx` + テスト(タイル分割した画像・周波数目盛り・再生位置バー・ローディング・エラー/再試行)
+- [x] 表示窓(既定3秒、1秒/3秒/10秒/全体)と再生位置への追従スクロール + テスト(表示窓の計算は純粋関数に切り出す)
+- [x] `components/DisplayModeToggle.tsx` + テスト
+- [x] `PracticePane` / `RecordingPane` に表示切替を統合 + テスト更新
+- [x] `MainScreen` に同意ダイアログ・解析呼び出し・invalidate・ウォームアップを統合 + 統合テスト
+- [x] 表示設定の復元(起動時)と、API未設定・同意なしの場合に波形で表示されることを確認 + 統合テスト
+- [x] API URL/キー未設定時に切替UIを表示しないことを確認
+- [x] `npm test`(カバレッジ80%以上)/ `npm run lint` / `npm run typecheck` が成功(208件、カバレッジ99.87%)
+- [x] `SPECTROGRAM_RENDER_MODE`(`'follow' | 'fit'`)で追従スクロール方式と間引き方式を切り替えられることを確認 + テスト
+- [ ] dev client を再ビルド(ネイティブ依存追加のため)し、Android実機で表示・シーク・待ち時間を確認(実機が必要なため、ユーザー環境で実施)
+- [ ] 切り戻しの判断基準(60秒で5秒以内・スクロールの引っかかり・メモリ)を実機で計測し、追従スクロール方式を続けるか判断して記録(実機が必要なため、ユーザー環境で実施)
 
 ## フェーズ4: Phase 1 の振り返り
 

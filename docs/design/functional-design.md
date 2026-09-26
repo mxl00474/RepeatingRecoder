@@ -302,9 +302,14 @@ class AnalysisApiClient {
 
 interface AnalyzeOptions {
   frequencyScale: 'log' | 'linear';
-  includeFormants: boolean;
+  /** 指定した場合、サーバーが時間方向を間引く(表示方式 `fit`)。 */
+  maxTimeFrames?: number;
 }
 ```
+
+- `AnalysisController` はこのクライアントを `AnalysisApi` インターフェース経由で使う(テストで差し替えるため)
+- React Native(Hermes)の型定義に `atob` がないため、base64 のデコードは専用の純粋関数(`services/base64.ts`)で行う
+- 表示方式(`follow` / `fit`)に応じた `AnalyzeOptions` と、環境変数からの接続設定の生成は `services/analysisConfig.ts` に集約する(`SPECTROGRAM_RENDER_MODE` 定数もここに置く)
 
 **依存関係**: `fetch`(React Native標準)。APIのURL・キーはビルド時の環境変数(`EXPO_PUBLIC_ANALYSIS_API_URL` / `EXPO_PUBLIC_ANALYSIS_API_KEY`)。未設定の場合、音響分析機能のUIは表示しない
 

@@ -591,7 +591,7 @@ throw new AudioLoadError('音声ファイルを読み込めませんでした', 
 
 **継承元**: `Error`
 
-**発生条件**: 音響分析(解析APIの呼び出し)に失敗した場合。`code` で種類を区別する: `'network'`(オフライン等)、`'timeout'`、`'unauthorized'`、`'fileTooLarge'`、`'audioTooLong'`、`'unsupportedAudio'`、`'server'`
+**発生条件**: 音響分析(解析APIの呼び出し)に失敗した場合。`code` で種類を区別する: `'network'`(オフライン等)、`'timeout'`、`'cancelled'`(対象の差し替えによる中断。画面には表示しない)、`'unauthorized'`、`'fileTooLarge'`、`'audioTooLong'`、`'audioTooShort'`、`'unsupportedAudio'`、`'server'`(レスポンスの形状不正を含む)
 
 **対処方法**:
 - ユーザー: 通信環境を確認して再試行する。120秒を超える音声は解析対象外

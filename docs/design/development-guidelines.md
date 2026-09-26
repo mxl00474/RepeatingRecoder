@@ -1104,13 +1104,14 @@ npm ci  # package-lock.json から厳密にインストール
 
 # Python 依存関係 (backend/ — 音響分析機能 Phase 1 以降)
 cd backend
-python -m venv .venv && source .venv/bin/activate
+python3.12 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt -r requirements-dev.txt
-uvicorn main:app --reload --port 8080   # ローカル起動
+ANALYSIS_API_KEY=local-key uvicorn main:app --reload --host 0.0.0.0 --port 8080   # ローカル起動(APIキーは必須)
 
 # モバイルからローカルの解析APIに接続する場合(mobile/.env.local。コミットしない)
 # EXPO_PUBLIC_ANALYSIS_API_URL=http://<PCのLAN IP>:8080
-# EXPO_PUBLIC_ANALYSIS_API_KEY=<ローカル用のキー>
+# EXPO_PUBLIC_ANALYSIS_API_KEY=local-key(上の ANALYSIS_API_KEY と同じ値)
+# 詳細: docs/operations/deploy-cloud-run.md「ローカルでの起動」「モバイルアプリへの設定」
 ```
 
 > **`npm ci` vs `npm install` の使い分け**:

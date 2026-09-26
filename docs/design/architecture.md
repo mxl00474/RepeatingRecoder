@@ -26,7 +26,7 @@
 | expo-file-system | ~57.0.7 | 録音ファイルの削除(使い捨て仕様)、WAV波形デコード時のバイト列読み取り | `File` クラスの `bytes()`/`delete()` を利用 |
 | **react-native-audio-api** (採用) | ^0.13.5 | MP3/M4A(圧縮コーデック)のPCMデコード(波形生成用) | Issue #3対応。詳細は下記「音声再生・録音ライブラリの選定調査」内「MP3/M4A波形デコード方式の選定」を参照 |
 | react-native-svg | 15.15.4 | 波形の描画 | ネイティブSVGレンダリングにより、間引き済み波形データを軽量に描画できる |
-| **@shopify/react-native-skia** (音響分析機能で追加予定) | Expo SDK 57 の bundledNativeModules に準拠(`npx expo install` で導入) | スペクトログラムの描画、フォルマント線の重畳 | 詳細は下記「音響分析機能(Issue #11)」参照 |
+| **@shopify/react-native-skia** (音響分析機能) | 2.6.2(`npx expo install` で Expo SDK 57 準拠のバージョンを導入) | スペクトログラムの描画、フォルマント線の重畳 | 詳細は下記「音響分析機能(Issue #11)」参照 |
 | React Hooks (標準) + Context API | React Native同梱 | アプリ内状態管理(再生状態・録音状態) | MVPで管理する状態は限定的(再生系・録音系の2系統)であり、Redux等の外部状態管理ライブラリを導入するコストに見合わないため |
 | Vitest | ^2.0.0 | ユニット/統合テスト | プロジェクト標準(CLAUDE.md記載)。`react-native`/`react-native-svg` はテスト実行時のみ軽量モックにエイリアス差し替え、コンポーネントの描画検証には(React Native Testing Libraryではなく)`react-test-renderer` を使用する。CLIサンドボックス環境でのMetro/Jestツールチェーン非依存の技術的制約による判断。詳細は `.steering/20260921-product-requirement-mvp/design.md`「技術的判断」参照 |
 
@@ -97,20 +97,20 @@ React Native 0.76以降はNew Architectureがデフォルト有効(0.82以降は
 
 ### フレームワーク・ライブラリ (バックエンド / `backend/`、音響分析機能)
 
-コア機能はバックエンドを使わない。音響分析機能(PRD機能4・5)の音声解析のみ、以下の構成のバックエンドで行う。バージョンは2026-09-26の調査時点で解決された値。実装時に最新安定版で `requirements.txt` に固定する。
+コア機能はバックエンドを使わない。音響分析機能(PRD機能4・5)の音声解析のみ、以下の構成のバックエンドで行う。バージョンは Phase 1 実装時(2026-09-26、Python 3.12 で解決)に `backend/requirements.txt` / `requirements-dev.txt` へ `==` で固定した値。調査時のベンチマーク(Python 3.11)は librosa 0.11.0 / numpy 2.4.6 / scipy 1.17.1 で実施した。
 
-| 技術 | 調査時バージョン | 用途 | 選定理由 |
+| 技術 | バージョン | 用途 | 選定理由 |
 |------|----------------|------|----------|
 | Python | 3.12(Dockerイメージ `python:3.12-slim`) | 実行環境 | プロジェクト標準(CLAUDE.md)。音声信号処理ライブラリがPythonに集中している |
-| FastAPI + uvicorn | 最新安定版 | APIサーバー | 姉妹プロジェクト(VoiceTranscript)と同じ構成。Pydantic v2 による入出力検証 |
-| python-multipart | 最新安定版 | 音声ファイルのmultipart受信 | FastAPIの `UploadFile` に必要 |
-| pydantic-settings | 最新安定版 | 設定(APIキー、上限値) | プロジェクト標準 |
+| FastAPI + uvicorn | 0.141.1 / 0.54.0 | APIサーバー | 姉妹プロジェクト(VoiceTranscript)と同じ構成。Pydantic v2 による入出力検証 |
+| python-multipart | 0.0.32 | 音声ファイルのmultipart受信 | FastAPIの `UploadFile` に必要 |
+| pydantic-settings | 2.15.0(pydantic 2.13.5) | 設定(APIキー、上限値) | プロジェクト標準 |
 | **PyAV** (`av`) | 18.1.0 | 音声デコード(MP3/WAV/M4A/AAC)と16kHzモノラルへのリサンプル | wheelにFFmpegを同梱しており、Dockerイメージにffmpegを別途入れる必要がない。`librosa.load` はM4Aの読み込みに外部ffmpeg(audioread)を要するため使わない |
-| **librosa** | 0.11.0 | STFT・dB変換(スペクトログラム) | ideasドキュメントの推奨。音声信号処理の事実上の標準 |
-| **praat-parselmouth** | 0.4.7 | フォルマント(Burg法)・ピッチ・強度 | Praatの解析機能をPythonから利用できる。音声学で標準的なフォルマント推定 |
-| numpy / scipy | 2.4.6 / 1.17.1 | 数値計算 | librosaの依存 |
-| pytest / pytest-asyncio / pytest-cov / httpx | 最新安定版 | テスト | プロジェクト標準。`httpx.AsyncClient` + `ASGITransport` でAPIテスト |
-| ruff / mypy | 最新安定版 | リント・フォーマット・型チェック | プロジェクト標準(`backend-ci.yml`) |
+| **librosa** | 1.0.0 | STFT・dB変換(スペクトログラム) | ideasドキュメントの推奨。音声信号処理の事実上の標準 |
+| **praat-parselmouth** | 0.4.7(Phase 2 で追加) | フォルマント(Burg法)・ピッチ・強度 | Praatの解析機能をPythonから利用できる。音声学で標準的なフォルマント推定 |
+| numpy / scipy | 2.5.3 / 1.18.1 | 数値計算 | librosaの依存 |
+| pytest / pytest-asyncio / pytest-cov / httpx | 9.1.1 / 1.4.0 / 7.1.0 / 0.28.1 | テスト | プロジェクト標準。`httpx.AsyncClient` + `ASGITransport` でAPIテスト |
+| ruff / mypy | 0.16.9 / 2.3.1 | リント・フォーマット・型チェック | プロジェクト標準(`backend-ci.yml`) |
 
 ### インフラ (音響分析機能)
 

@@ -515,5 +515,5 @@ EOF
 ## 現在の実装状態 / Current Implementation State
 
 `/setup-project` により永続的ドキュメント6点(`docs/design/`配下)が作成済み。MVPのコア機能(`mobile/`: 練習音声の再生・録音・比較再生・波形表示)は実装済み。
-音響分析機能(スペクトログラム・フォルマント表示、Issue #11)は調査・設計ドキュメントまで完了し、レビュー待ち(`.steering/20260926-spectrogram-formant-display/`)。解析API(`backend/`)は未着手。
+音響分析機能(スペクトログラム・フォルマント表示、Issue #11)は Phase 1(スペクトログラム表示)を実装済み: 解析API(`backend/`、FastAPI)とモバイル側の表示・表示設定の切替。Cloud Run へのデプロイと実機での確認、Phase 2(フォルマント)は未着手(`.steering/20260926-spectrogram-formant-display/tasklist.md`)。
 壁打ちの初期アイデアメモは `docs/ideas/initial-requirements.md` を参照。
