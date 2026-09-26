@@ -140,7 +140,9 @@ graph LR
 | `frequencyScale` | string | `log` | 周波数軸。`log`(100Hz〜`maxFrequencyHz`、対数間隔)または `linear`(0Hz〜`maxFrequencyHz`) |
 | `maxFrequencyHz` | int | `log`: 8000 / `linear`: 5000 | スペクトログラムの上限周波数(1000〜8000) |
 
-時間方向は間引かず、常に10ms間隔(`frameDurationMs = 10`)で返す(端末側で拡大・スクロール表示するため)。
+| `maxTimeFrames` | int | (省略) | 省略時は時間方向を間引かず10ms間隔で返す(既定)。指定時(100〜2000)は列数がこの値以下になるよう最大値で間引く(間引き方式への切り戻し用。下記「表示方式の切り戻し」) |
+
+既定では時間方向は間引かず、10ms間隔(`frameDurationMs = 10`)で返す(端末側で拡大・スクロール表示するため)。
 
 **レスポンス 200** (`application/json`、gzip):
 
@@ -215,7 +217,7 @@ graph LR
 2. `librosa.stft(n_fft=512, win_length=400(25ms), hop_length=160(10ms), window='hann')` → 振幅
 3. 周波数方向を `freqBins=128` 行に再サンプル。`log` は100Hz〜`maxFrequencyHz` を対数間隔、`linear` は0Hz〜`maxFrequencyHz` を等間隔。1行が複数のFFTビンにまたがる高域では、その範囲の**最大値**を採用する(細い帯域のエネルギーが消えないようにする)
 4. `librosa.amplitude_to_db(ref=np.max, top_db=80)`
-5. 時間方向は間引かない(10ms間隔)
+5. 時間方向は既定では間引かない(10ms間隔)。`maxTimeFrames` 指定時は列をバケットに分けて最大値プーリング(当初設計の方式)
 6. `[-80, 0]dB → [0, 255]` に量子化し、上下反転(行0 = 高周波)
 
 **実装の要点**: 純粋関数(`np.ndarray` → `np.ndarray`)として実装し、合成正弦波(例: 1kHz)でピーク行を検証するユニットテストを書く
@@ -349,6 +351,10 @@ class AnalysisController {
 - 表示窓のスクロールは、画像を再生成せず描画位置(座標変換)だけを変える
 - 再生位置バーは100ms間隔で更新されるため、画像部分とは分けて再描画コストを最小化する(`WaveformView` の `memo` と同じ考え方)
 - シーク処理は `WaveformView` と共通化する(座標 → `positionMs` 変換を `hooks/useSeekResponder.ts` に切り出す)
+
+**表示方式の切り戻し**: 実機でパフォーマンス等の問題があれば、当初設計の間引き方式(`maxTimeFrames` = 表示幅、表示窓「全体」固定)に定数 `SPECTROGRAM_RENDER_MODE`(`'follow' | 'fit'`)1箇所で戻せるようにする。判断基準・中間案(20〜30ms間隔)は `docs/design/functional-design.md`「表示方式の切り戻し」
+
+**表示エリアを狭めないためのレイアウト**: 切替ボタン・表示窓の長さはヘッダー行に置き、周波数目盛り・フォルマントラベルは画像に重ねて表示する。スペクトログラム表示時は表示エリアの内側余白をなくす(`docs/design/functional-design.md`「スペクトログラム表示時のレイアウト」)
 
 ### 7. `components/DisplayModeToggle.tsx`
 
