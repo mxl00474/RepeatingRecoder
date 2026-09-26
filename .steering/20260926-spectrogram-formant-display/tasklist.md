@@ -55,6 +55,7 @@ Issue本文の指示により、**フェーズ0(調査・ドキュメント作�
 
 - [x] レビュー論点1〜5の回答を `requirements.md` / `design.md` / `docs/design/` に反映
 - [x] 参考画像との比較を行い、表示窓・対数周波数軸・turbo配色・右端ラベルを設計に追加(転送量を実測)
+- [x] 追加要望「既存の波形表示を残し、設定でどちらを表示するか切り替える」の仕様をドキュメントに記載(表示設定、`AppSettingsStore`)
 - [ ] ドキュメント全体のレビュー結果と、追加の確認事項(`design.md` #8〜10)の回答を反映
 
 ## フェーズ1: 技術検証(レビュー承認後に着手)
@@ -83,7 +84,7 @@ Issue本文の指示により、**フェーズ0(調査・ドキュメント作�
 
 - [ ] 型定義追加(`SpectrogramData` / `AudioAnalysis` / `AnalysisState` / `DisplayMode` / `AnalysisError`)
 - [ ] `services/AnalysisApiClient.ts` + テスト(multipart送信、base64デコード、形状検証、エラー変換、タイムアウト、`warmUp`)
-- [ ] `services/AnalysisConsentStore.ts` + テスト
+- [ ] `services/AppSettingsStore.ts` + テスト(同意・表示モード・表示窓の保存と復元、ファイルなし・破損時の既定値)
 - [ ] `controllers/AnalysisController.ts` + テスト(キャッシュ、invalidate、古いレスポンスの破棄)
 - [ ] `services/spectrogramColormap.ts` + テスト
 - [ ] `hooks/useSeekResponder.ts` を `WaveformView` から切り出し + テスト(既存テストが通ること)
@@ -93,6 +94,7 @@ Issue本文の指示により、**フェーズ0(調査・ドキュメント作�
 - [ ] `components/DisplayModeToggle.tsx` + テスト
 - [ ] `PracticePane` / `RecordingPane` に表示切替を統合 + テスト更新
 - [ ] `MainScreen` に同意ダイアログ・解析呼び出し・invalidate・ウォームアップを統合 + 統合テスト
+- [ ] 表示設定の復元(起動時)と、API未設定・同意なしの場合に波形で表示されることを確認 + 統合テスト
 - [ ] API URL/キー未設定時に切替UIを表示しないことを確認
 - [ ] `npm test`(カバレッジ80%以上)/ `npm run lint` / `npm run typecheck` が成功
 - [ ] dev client を再ビルド(ネイティブ依存追加のため)し、Android実機で表示・シーク・待ち時間を確認

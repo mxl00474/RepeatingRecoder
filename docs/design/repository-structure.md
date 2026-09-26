@@ -78,7 +78,7 @@ mobile/src/
 │   ├── WaveformService.ts
 │   ├── WaveformService.test.ts
 │   ├── AnalysisApiClient.ts            # 音響分析機能
-│   ├── AnalysisConsentStore.ts         # 音響分析機能
+│   ├── AppSettingsStore.ts             # 音響分析機能(送信同意・表示設定の保存)
 │   ├── spectrogramColormap.ts          # 音響分析機能(純粋関数)
 │   └── formantPath.ts                  # 音響分析機能 Phase 2(純粋関数)
 ├── hooks/
@@ -192,7 +192,7 @@ controllers/
 **配置ファイル**:
 - `WaveformService.ts`: 音声ファイルから波形データ(ダウンサンプリング・正規化)を生成する
 - `AnalysisApiClient.ts`(音響分析機能): 解析APIの呼び出し・レスポンス検証・エラー変換
-- `AnalysisConsentStore.ts`(音響分析機能): 音声送信への同意の保存・取得(`expo-file-system`)
+- `AppSettingsStore.ts`(音響分析機能): アプリ設定(音声送信への同意、ペインごとの表示モード、スペクトログラムの表示窓の長さ)の保存・取得(`expo-file-system`)
 - `spectrogramColormap.ts` / `formantPath.ts`(音響分析機能): 描画用データへの変換を行う純粋関数(camelCase。下記「命名規則」のユーティリティに該当)
 
 **命名規則**:

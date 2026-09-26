@@ -319,9 +319,11 @@ class AnalysisController {
 - 解析中に対象が差し替えられた場合、古いレスポンスは破棄する(リクエストキーの一致確認)
 - 既存の2コントローラーと同様、他コントローラーを参照せず、`MainScreen` が調停する
 
-### 3. `services/AnalysisConsentStore.ts`
+### 3. `services/AppSettingsStore.ts`
 
-**責務**: 「音声をサーバーへ送信することへの同意」の保存・取得。`expo-file-system`(既存依存)でアプリの document ディレクトリに小さなJSONを保存する(新しい依存は追加しない)
+**責務**: アプリ設定(音声送信への同意、ペインごとの表示モード、スペクトログラムの表示窓の長さ)の保存・取得。`expo-file-system`(既存依存)でアプリの document ディレクトリの `settings.json` に保存する(新しい依存は追加しない)。ファイルなし・破損・未知の値の場合は既定値(両ペイン「波形」、同意なし、表示窓3秒)を返す
+
+> 当初は送信同意のみを保存する `AnalysisConsentStore` としていたが、「既存の波形表示を残し、設定でどちらを表示するか切り替えたい」というレビュー時の要望を受け、表示設定も保存する `AppSettingsStore` に変更した。仕様の詳細は `docs/design/functional-design.md`「表示設定: 波形表示とスペクトログラム表示の切替」
 
 ### 4. `services/spectrogramColormap.ts`(純粋関数)
 
@@ -358,7 +360,9 @@ class AnalysisController {
 
 ### 9. `screens/MainScreen.tsx`(変更)
 
-- ペインごとの `DisplayMode` を保持
+- 起動時に `AppSettingsStore.load()` でペインごとの `DisplayMode` と表示窓の長さを復元する。解析APIが未設定、または同意がない場合は、保存値にかかわらず「波形」で表示する
+- ペインごとの `DisplayMode` を保持し、切り替えるたびに `AppSettingsStore.save()` で保存する
+- 表示モードにかかわらず、波形は従来どおり生成・保持する(スペクトログラムから波形に戻したとき即座に表示するため)
 - スペクトログラムへの切替時: 同意未取得なら確認ダイアログ → 同意後 `AnalysisController.analyze()`
 - 練習音声のロード成功時・録音開始時に `invalidate()`。録音停止時は**自動再生を先に開始**し、解析は表示モードがスペクトログラムの場合のみその後に非同期で開始する(300ms要件を守る)
 - アプリ起動時に `AnalysisApiClient.warmUp()`(同意済みの場合のみ)
@@ -501,7 +505,7 @@ mobile/src/
 │   └── useSeekResponder.ts (+ .test.ts)           # 新規(WaveformView/SpectrogramView共通)
 ├── services/
 │   ├── AnalysisApiClient.ts (+ .test.ts)          # 新規
-│   ├── AnalysisConsentStore.ts (+ .test.ts)       # 新規
+│   ├── AppSettingsStore.ts (+ .test.ts)           # 新規
 │   ├── spectrogramColormap.ts (+ .test.ts)        # 新規
 │   └── formantPath.ts (+ .test.ts)                # 新規(Phase 2)
 ├── types/

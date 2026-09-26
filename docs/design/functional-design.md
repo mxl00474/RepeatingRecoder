@@ -160,7 +160,7 @@ interface FormantTrack {
 ```typescript
 type AnalysisTarget = 'practice' | 'recording';
 type AnalysisStatus = 'idle' | 'loading' | 'ready' | 'error';
-type DisplayMode = 'waveform' | 'spectrogram'; // ペインごとの表示モード(MainScreenが保持)
+type DisplayMode = 'waveform' | 'spectrogram'; // ペインごとの表示モード(MainScreenが保持し、AppSettingsStoreで永続化)
 
 interface AnalysisState {
   status: AnalysisStatus;
@@ -308,14 +308,20 @@ interface AnalyzeOptions {
 
 **依存関係**: `fetch`(React Native標準)。APIのURL・キーはビルド時の環境変数(`EXPO_PUBLIC_ANALYSIS_API_URL` / `EXPO_PUBLIC_ANALYSIS_API_KEY`)。未設定の場合、音響分析機能のUIは表示しない
 
-### AnalysisConsentStore(サービス、音響分析機能)
+### AppSettingsStore(サービス、音響分析機能)
 
-**責務**: 音声のサーバー送信への同意状態を、`expo-file-system` でアプリの document ディレクトリに保存・取得する
+**責務**: アプリの設定(音声送信への同意、ペインごとの表示モード、スペクトログラムの表示窓の長さ)を、`expo-file-system` でアプリの document ディレクトリの `settings.json` に保存・取得する(下記「表示設定」参照)
 
 ```typescript
-class AnalysisConsentStore {
-  hasConsented(): Promise<boolean>;
-  saveConsent(): Promise<void>;
+interface AppSettings {
+  analysisConsent: boolean;
+  displayModes: Record<AnalysisTarget, DisplayMode>;
+  spectrogramWindowSeconds: 1 | 3 | 10 | null; // null = 全体
+}
+
+class AppSettingsStore {
+  load(): Promise<AppSettings>; // ファイルなし・破損時は既定値
+  save(settings: AppSettings): Promise<void>;
 }
 ```
 
@@ -341,8 +347,8 @@ interface SpectrogramViewProps {
 
 ### DisplayModeToggle / FormantReadout(UIコンポーネント、音響分析機能)
 
-- `DisplayModeToggle`: 「波形 / スペクトログラム」の切替(Phase 2で「フォルマント」ON/OFFを追加)。各ペインのヘッダー行に配置
-- `FormantReadout`(Phase 2): 現在の再生位置の F1/F2/F3 を数値表示(値が `null` の場合は「—」)
+- `DisplayModeToggle`: 「波形 / スペクトログラム」の切替(Phase 2で「フォルマント」ON/OFFを追加)。各ペインのヘッダー行に配置。解析APIが未設定のビルドでは表示しない(下記「表示設定」)
+- `FormantReadout`(Phase 2): 現在の再生位置の F1/F2/F3 を、表示窓の右端で各フォルマント線の高さに合わせたラベルとして表示(値が `null` のラベルは非表示)
 
 ### 音響分析機能のシステム構成
 
@@ -351,7 +357,7 @@ graph TB
     UI[MainScreen / PracticePane / RecordingPane<br/>SpectrogramView]
     AnalysisCtrl[AnalysisController]
     ApiClient[AnalysisApiClient]
-    Consent[AnalysisConsentStore]
+    Consent[AppSettingsStore]
     subgraph Backend[Backend: FastAPI on Cloud Run]
         Router[analysis_router]
         AnalysisSvc[AnalysisService]
@@ -444,18 +450,17 @@ sequenceDiagram
 sequenceDiagram
     participant User
     participant MainScreen
-    participant ConsentStore as AnalysisConsentStore
+    participant ConsentStore as AppSettingsStore
     participant AnalysisController
     participant ApiClient as AnalysisApiClient
     participant Backend as 解析API(Cloud Run)
 
     User->>MainScreen: ペインの「スペクトログラム」をタップ
-    MainScreen->>ConsentStore: hasConsented()
-    alt 未同意
+    alt 未同意(settings.analysisConsent = false)
         MainScreen-->>User: 同意ダイアログ「音声を解析サーバーへ送信します」
         User->>MainScreen: 同意する
-        MainScreen->>ConsentStore: saveConsent()
     end
+    MainScreen->>ConsentStore: save(同意 + 表示モード)
     MainScreen->>AnalysisController: analyze(target, fileUri)
     alt キャッシュあり
         AnalysisController-->>MainScreen: state: ready
@@ -471,10 +476,53 @@ sequenceDiagram
 ```
 
 **フロー説明**:
-1. 同意ダイアログで「同意しない」を選んだ場合、送信せず表示モードを「波形」に戻す
+1. 同意ダイアログで「同意しない」を選んだ場合、送信せず表示モードを「波形」のままにする(設定も保存しない)。起動時の設定の復元などは「表示設定」節を参照
 2. 練習音声を差し替えた時・新規録音を開始した時は `invalidate()` で該当ターゲットのキャッシュを破棄し、進行中のリクエストを中断する
 3. 録音停止時は、**録音音声の自動再生を先に開始**し、録音ペインがスペクトログラム表示の場合のみその後に解析を開始する(録音停止から自動再生300ms以内の要件を守る)
 4. 解析に失敗してもコア機能(再生・録音・波形)は影響を受けない
+
+## 表示設定: 波形表示とスペクトログラム表示の切替
+
+音響分析機能の追加後も、**既存の波形表示(音声全体の振幅を表示する現行仕様)はそのまま残し**、ユーザーが表示設定で波形とスペクトログラムのどちらを表示するかを選べるようにする。
+
+### 仕様
+
+| 項目 | 内容 |
+|------|------|
+| 選択肢 | 「波形」(既存の振幅表示。音声全体をペイン幅に表示)/「スペクトログラム」(音響分析機能。表示窓で拡大表示) |
+| 設定の単位 | **ペインごと**(練習音声・録音音声を別々に設定できる。例: お手本は波形のまま、自分の録音だけスペクトログラム) |
+| 既定値 | 両ペインとも「波形」(アプリの初回起動時・設定がない場合) |
+| 切替操作 | 各ペインのヘッダー行(「練習音声」「録音音声」ラベルの右側)の切替ボタンを1タップ。再生・録音中でも切り替えられ、再生は止まらない |
+| 保存 | 切り替えるたびに端末へ保存し、**アプリを再起動しても前回の表示を復元**する。スペクトログラムの表示窓の長さ(1秒/3秒/10秒/全体)も同様に保存する |
+| 波形の生成 | 表示設定にかかわらず、従来どおり練習音声の読み込み時・録音停止時に端末内で生成する(オフラインでも動作し、スペクトログラムから波形に戻したとき即座に表示できる) |
+| スペクトログラムの解析 | そのペインの表示が「スペクトログラム」のときだけ実行する。波形表示のままなら音声はサーバーへ送信されない |
+
+### 切り替え時・起動時のルール
+
+1. 「スペクトログラム」を選んだとき、送信同意がなければ同意ダイアログを表示する。同意しなかった場合は「波形」のままとし、設定も「波形」のまま保存しない
+2. 起動時に保存された設定が「スペクトログラム」でも、**解析APIが未設定のビルド、または同意がない場合は「波形」で表示する**(保存された設定は書き換えない)
+3. 「スペクトログラム」が保存されている状態で練習音声を読み込んだ場合、読み込み完了後に自動で解析を開始する。録音ペインは録音停止後、**自動再生を開始してから**解析を開始する(300ms要件)
+4. 解析に失敗・オフラインの場合、スペクトログラム領域にエラーと再試行ボタンを表示する。自動で「波形」に戻すことはしない(ユーザーが切替ボタンで戻せる)
+
+### 保存形式
+
+アプリの document ディレクトリの `settings.json`(`expo-file-system`、新しい依存は追加しない)に、送信同意と一緒に保存する。
+
+```json
+{
+  "version": 1,
+  "analysisConsent": true,
+  "displayModes": { "practice": "waveform", "recording": "spectrogram" },
+  "spectrogramWindowSeconds": 3
+}
+```
+
+- `spectrogramWindowSeconds`: `1` / `3` / `10` / `null`(`null` = 全体)
+- ファイルがない・壊れている・未知の値の場合は既定値で読み込む(アプリは起動を継続する)
+
+### 同意の取り消し
+
+送信同意を取り消すUIは今回のスコープ外とする(個人利用フェーズのため)。一般公開を検討する段階で、設定画面とあわせて追加する。
 
 ## 画面遷移図
 
@@ -719,7 +767,8 @@ MVPでは録音を永続保存しないため、`recordings/current.<ext>` の1�
 | 解析対象が120秒超 / 20MB超 | 送信前に判定できる場合は送信しない | 「スペクトログラムは120秒以内の音声のみ表示できます」 |
 | 解析APIが音声をデコードできない | 解析状態を `error` にする | 「この音声は解析できませんでした」 |
 | 解析APIの認証エラー・内部エラー | 解析状態を `error` にする | 「解析中にエラーが発生しました」+ 再試行ボタン |
-| 送信への同意を拒否 | 送信せず表示モードを「波形」に戻す | (表示なし) |
+| 送信への同意を拒否 | 送信せず表示モードを「波形」のままにする | (表示なし) |
+| 設定ファイル(`settings.json`)の読み込み失敗・破損 | 既定値(両ペイン「波形」・同意なし)で起動を継続 | (表示なし) |
 
 **バックグラウンド遷移時の判断根拠**: PRDの非機能要件は「録音データが失われず継続または安全に停止される」と2つの選択肢を許容しているが、iOS/AndroidともバックグラウンドでのマイクI/O継続には追加のOS権限設定・バックグラウンド実行時間制限への対応が必要であり、MVPの開発コストに見合わないと判断した。そのため本書では「安全停止」のみを採用する。バックグラウンド録音継続がユーザーから強く求められた場合は、P1以降で追加検討する。
 
