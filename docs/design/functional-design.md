@@ -5,7 +5,9 @@
 
 ## システム構成図
 
-MVPはネットワーク通信を行わず、React Nativeアプリ単体(端末内処理)で完結する。
+MVPのコア機能(練習音声の再生・録音・比較再生・波形表示)はネットワーク通信を行わず、React Nativeアプリ単体(端末内処理)で完結する。
+
+音響分析機能(スペクトログラム・フォルマント表示、PRD機能4・5、Issue #11)のみ、音声解析をバックエンド(FastAPI on Cloud Run)で行う。構成は後述の「音響分析機能のシステム構成」を参照。
 
 ```mermaid
 graph TB
@@ -39,8 +41,10 @@ graph TB
 | 波形描画 | react-native-svg + 独自WaveformService | 音声データから振幅を間引いて描画することで、長尺音声でも軽量に表示可能 |
 | データ永続化 | 端末ローカルファイルシステムのみ(MVP) | バックエンド不要方針(PRD)。録音は使い捨てのため一時ファイルとして扱う |
 | テスト | Vitest + React Native Testing Library | プロジェクト標準のテストスタック |
+| スペクトログラム描画 | @shopify/react-native-skia | 解析結果(uint8行列)をRGBA画像として一括描画し、フォルマント線を重畳できる。詳細は `architecture.md` 参照 |
+| 音声解析(バックエンド) | Python + FastAPI + librosa(STFT) + Parselmouth(フォルマント) + PyAV(デコード) | 音響分析機能のみで使用。Google Cloud Run 上で動作 |
 
-> バックエンドはMVPでは不要(PRD参照)。将来バックエンドが必要になった場合はPython(FastAPI) + Google Cloud Runを想定。
+> コア機能はバックエンド不要(PRD参照)。音響分析機能のみ Python(FastAPI) + Google Cloud Run のバックエンドを使う。
 
 ## データモデル定義
 
@@ -114,6 +118,55 @@ interface RecordingState {
 
 「画面遷移図」節の状態名との対応: `Recording` = `status: 'recording'`、`RecordingPlayback` = `status: 'playing'`。
 
+### エンティティ: AudioAnalysis(音響分析結果、音響分析機能)
+
+解析APIのレスポンスを端末側で変換したもの。メモリ上のみに保持し、永続化しない。
+
+```typescript
+interface AudioAnalysis {
+  durationMs: number;
+  spectrogram: SpectrogramData;
+  formants: FormantTrack | null; // Phase 1 では null
+}
+
+/** 表示用に間引き・量子化済みのスペクトログラム。 */
+interface SpectrogramData {
+  timeFrames: number;      // 時間方向の列数(表示幅の物理ピクセル数以下、最大2000)
+  freqBins: number;        // 周波数方向の行数(128)
+  maxFrequencyHz: number;  // 上端の周波数(既定5000Hz)
+  frameDurationMs: number; // 1列あたりの時間
+  dbFloor: number;         // 値0に対応するdB(-80)
+  values: Uint8Array;      // freqBins行×timeFrames列、行0=最高周波数。0〜255
+}
+
+/** F1/F2/F3 の時系列(Phase 2)。 */
+interface FormantTrack {
+  timeStepMs: number;        // 10
+  startMs: number;           // 先頭フレームの時刻
+  f1: (number | null)[];     // Hz。無声・無音区間は null
+  f2: (number | null)[];
+  f3: (number | null)[];
+}
+```
+
+**制約**:
+- `values.length === freqBins * timeFrames`(APIクライアントで検証し、不一致はエラー)
+- `FormantTrack` の `f1`/`f2`/`f3` は同じ長さ
+
+### エンティティ: AnalysisState(音響分析の状態、`AnalysisController` 専用)
+
+```typescript
+type AnalysisTarget = 'practice' | 'recording';
+type AnalysisStatus = 'idle' | 'loading' | 'ready' | 'error';
+type DisplayMode = 'waveform' | 'spectrogram'; // ペインごとの表示モード(MainScreenが保持)
+
+interface AnalysisState {
+  status: AnalysisStatus;
+  analysis: AudioAnalysis | null; // status === 'ready' のときのみ非null
+  error: AnalysisError | null;    // status === 'error' のときのみ非null
+}
+```
+
 ### ER図
 
 MVPはリレーショナルなデータストアを持たないが、画面上で扱うエンティティの関係は以下の通り。
@@ -124,6 +177,10 @@ erDiagram
     MAIN_SCREEN ||--o| RECORDING : displays
     PRACTICE_TRACK ||--|| WAVEFORM_DATA : has
     RECORDING ||--|| WAVEFORM_DATA : has
+    PRACTICE_TRACK ||--o| AUDIO_ANALYSIS : "analyzed as (on demand)"
+    RECORDING ||--o| AUDIO_ANALYSIS : "analyzed as (on demand)"
+    AUDIO_ANALYSIS ||--|| SPECTROGRAM_DATA : has
+    AUDIO_ANALYSIS ||--o| FORMANT_TRACK : has
 ```
 
 ## コンポーネント設計
@@ -205,6 +262,112 @@ class WaveformService {
 **依存関係**:
 - なし(音声デコード処理はライブラリのネイティブモジュールに委譲)
 
+### AnalysisController(コントローラー、音響分析機能)
+
+**責務**:
+- 練習音声・録音音声それぞれの解析状態(`AnalysisState`)の管理
+- 解析結果のメモリキャッシュ(同じ音声を再送信しない)と、対象差し替え時の破棄・進行中リクエストの中断
+
+**インターフェース**:
+```typescript
+class AnalysisController {
+  analyze(target: AnalysisTarget, fileUri: string): Promise<void>;
+  invalidate(target: AnalysisTarget): void; // 練習音声の差し替え・新規録音開始時
+  getState(target: AnalysisTarget): AnalysisState;
+  onStateChange(
+    listener: (target: AnalysisTarget, state: AnalysisState) => void
+  ): () => void;
+}
+```
+
+**依存関係**:
+- `AnalysisApiClient`
+- 他のコントローラーには依存しない(連携は `MainScreen` が調停する)
+
+### AnalysisApiClient(サービス、音響分析機能)
+
+**責務**:
+- 解析API(`POST /api/v1/analysis`)の呼び出し、レスポンスの検証と `AudioAnalysis` への変換(base64 → `Uint8Array`)
+- HTTPエラー・通信エラー・タイムアウト(30秒)を `AnalysisError` に変換
+- アプリ起動時のウォームアップ(`GET /healthz`、失敗は無視)
+
+**インターフェース**:
+```typescript
+class AnalysisApiClient {
+  analyze(fileUri: string, options: AnalyzeOptions, signal?: AbortSignal): Promise<AudioAnalysis>;
+  warmUp(): void;
+}
+
+interface AnalyzeOptions {
+  maxTimeFrames: number; // 表示幅(物理ピクセル)
+  includeFormants: boolean;
+}
+```
+
+**依存関係**: `fetch`(React Native標準)。APIのURL・キーはビルド時の環境変数(`EXPO_PUBLIC_ANALYSIS_API_URL` / `EXPO_PUBLIC_ANALYSIS_API_KEY`)。未設定の場合、音響分析機能のUIは表示しない
+
+### AnalysisConsentStore(サービス、音響分析機能)
+
+**責務**: 音声のサーバー送信への同意状態を、`expo-file-system` でアプリの document ディレクトリに保存・取得する
+
+```typescript
+class AnalysisConsentStore {
+  hasConsented(): Promise<boolean>;
+  saveConsent(): Promise<void>;
+}
+```
+
+### SpectrogramView(UIコンポーネント、音響分析機能)
+
+**責務**:
+- `AudioAnalysis` のスペクトログラム画像・周波数目盛り・(Phase 2)F1/F2/F3の線・再生位置の縦棒を描画する
+- タップ/ドラッグによるシーク(`WaveformView` と共通の `useSeekResponder` フック)
+- `AnalysisStatus` に応じたローディング表示、エラー表示(再試行ボタン)
+
+**インターフェース**:
+```typescript
+interface SpectrogramViewProps {
+  state: AnalysisState;
+  positionMs: number;
+  durationMs: number;
+  showFormants: boolean; // Phase 2
+  positionColor: string;
+  onSeek?: (positionMs: number) => void;
+  onRetry: () => void;
+}
+```
+
+### DisplayModeToggle / FormantReadout(UIコンポーネント、音響分析機能)
+
+- `DisplayModeToggle`: 「波形 / スペクトログラム」の切替(Phase 2で「フォルマント」ON/OFFを追加)。各ペインのヘッダー行に配置
+- `FormantReadout`(Phase 2): 現在の再生位置の F1/F2/F3 を数値表示(値が `null` の場合は「—」)
+
+### 音響分析機能のシステム構成
+
+```mermaid
+graph TB
+    UI[MainScreen / PracticePane / RecordingPane<br/>SpectrogramView]
+    AnalysisCtrl[AnalysisController]
+    ApiClient[AnalysisApiClient]
+    Consent[AnalysisConsentStore]
+    subgraph Backend[Backend: FastAPI on Cloud Run]
+        Router[analysis_router]
+        AnalysisSvc[AnalysisService]
+        Decoder[audio_decoder<br/>PyAV]
+        SpecSvc[SpectrogramService<br/>librosa]
+        FormantSvc[FormantService<br/>Parselmouth]
+    end
+
+    UI --> AnalysisCtrl
+    UI --> Consent
+    AnalysisCtrl --> ApiClient
+    ApiClient -- HTTPS --> Router
+    Router --> AnalysisSvc
+    AnalysisSvc --> Decoder
+    AnalysisSvc --> SpecSvc
+    AnalysisSvc --> FormantSvc
+```
+
 ## ユースケース図
 
 ### ユースケース1: 練習音声の読み込みと再生
@@ -273,6 +436,44 @@ sequenceDiagram
 2. 停止操作で録音を終了し、即座に自動再生する(ユーザーの追加操作なし)
 3. 次回録音開始時、`RecordingController.discardCurrent()` が呼ばれ前回のファイルは破棄される
 
+### ユースケース3: スペクトログラム表示に切り替える(音響分析機能)
+
+```mermaid
+sequenceDiagram
+    participant User
+    participant MainScreen
+    participant ConsentStore as AnalysisConsentStore
+    participant AnalysisController
+    participant ApiClient as AnalysisApiClient
+    participant Backend as 解析API(Cloud Run)
+
+    User->>MainScreen: ペインの「スペクトログラム」をタップ
+    MainScreen->>ConsentStore: hasConsented()
+    alt 未同意
+        MainScreen-->>User: 同意ダイアログ「音声を解析サーバーへ送信します」
+        User->>MainScreen: 同意する
+        MainScreen->>ConsentStore: saveConsent()
+    end
+    MainScreen->>AnalysisController: analyze(target, fileUri)
+    alt キャッシュあり
+        AnalysisController-->>MainScreen: state: ready
+    else キャッシュなし
+        AnalysisController-->>MainScreen: state: loading
+        AnalysisController->>ApiClient: analyze(fileUri, options)
+        ApiClient->>Backend: POST /api/v1/analysis
+        Backend-->>ApiClient: スペクトログラム(+フォルマント)
+        ApiClient-->>AnalysisController: AudioAnalysis
+        AnalysisController-->>MainScreen: state: ready
+    end
+    MainScreen-->>User: スペクトログラムを表示(再生位置バー・シーク可)
+```
+
+**フロー説明**:
+1. 同意ダイアログで「同意しない」を選んだ場合、送信せず表示モードを「波形」に戻す
+2. 練習音声を差し替えた時・新規録音を開始した時は `invalidate()` で該当ターゲットのキャッシュを破棄し、進行中のリクエストを中断する
+3. 録音停止時は、**録音音声の自動再生を先に開始**し、録音ペインがスペクトログラム表示の場合のみその後に解析を開始する(録音停止から自動再生300ms以内の要件を守る)
+4. 解析に失敗してもコア機能(再生・録音・波形)は影響を受けない
+
 ## 画面遷移図
 
 MVPは基本的に単一画面(`MainScreen`)で完結する。画面遷移というより、練習音声・録音それぞれの再生状態遷移が中心となる。
@@ -293,7 +494,87 @@ stateDiagram-v2
 
 ## API設計
 
-該当なし。MVPはバックエンドを持たず、端末内処理のみで完結する(PRD参照)。将来バックエンドを追加する場合は本セクションを別途設計する。
+コア機能はAPIを使用しない。音響分析機能のみ、以下の解析APIを使用する(バックエンド `backend/`、Google Cloud Run)。
+
+### `POST /api/v1/analysis`
+
+**リクエスト** (`multipart/form-data`、ヘッダー `X-API-Key`):
+
+| フィールド | 型 | 既定値 | 説明 |
+|-----------|----|-------|------|
+| `file` | ファイル | (必須) | 音声ファイル(MP3/WAV/M4A/AAC)。最大20MB・120秒 |
+| `features` | string | `spectrogram`(Phase 2以降 `spectrogram,formants`) | 返す解析結果(カンマ区切り) |
+| `maxTimeFrames` | int | 1000 | スペクトログラムの列数上限(100〜2000)。端末の表示幅を渡す |
+| `maxFrequencyHz` | int | 5000 | スペクトログラムの上限周波数(1000〜8000) |
+
+**レスポンス 200**:
+```json
+{
+  "durationMs": 61234,
+  "spectrogram": {
+    "timeFrames": 1000,
+    "freqBins": 128,
+    "maxFrequencyHz": 5000,
+    "frameDurationMs": 61.234,
+    "dbFloor": -80,
+    "encoding": "uint8-base64",
+    "data": "AAECAw..."
+  },
+  "formants": {
+    "timeStepMs": 10,
+    "startMs": 12.5,
+    "f1": [520, 530, null],
+    "f2": [1850, 1840, null],
+    "f3": [2600, 2610, null]
+  }
+}
+```
+
+- `spectrogram.data`: `freqBins` 行 × `timeFrames` 列の uint8(行優先、**行0が最高周波数**)。`0 = dbFloor`、`255 = 0dB(音声内の最大値基準)`
+- `formants`: `features` に `formants` を含まない場合は `null`。`i` 番目の時刻は `startMs + i * timeStepMs`
+- JSONキーは camelCase
+
+**エラーレスポンス**: `{"error": {"code": "...", "message": "..."}}`
+
+| HTTP | code | 条件 |
+|------|------|------|
+| 400 | `INVALID_PARAMETER` | パラメーターが範囲外 |
+| 401 | `UNAUTHORIZED` | APIキーなし・不一致 |
+| 413 | `FILE_TOO_LARGE` | 20MB超 |
+| 415 | `UNSUPPORTED_AUDIO` | デコードできない |
+| 422 | `AUDIO_TOO_LONG` / `AUDIO_TOO_SHORT` | 120秒超 / 0.1秒未満 |
+| 500 | `INTERNAL_ERROR` | 想定外のエラー |
+
+### `GET /healthz`
+
+200 `{"status": "ok"}`。認証不要。アプリ起動時のウォームアップ用。
+
+## アルゴリズム設計: スペクトログラム生成(バックエンド)
+
+**目的**: 数十秒〜120秒の音声から、画面表示に十分な解像度のスペクトログラムを、小さな転送量(60秒で約150KB)で返す
+
+1. **デコード**: PyAV で 16kHz・モノラル・float32 に変換(16kHz: フォルマント上限5.5kHzを扱えるナイキスト8kHzを確保しつつ計算量を削減)
+2. **プリエンファシス**: 係数0.97(高域のフォルマント・摩擦音を見やすくする)
+3. **STFT**: `n_fft=512`、窓長400サンプル(25ms)、ホップ160サンプル(10ms)、ハン窓
+4. **周波数切り出し**: `maxFrequencyHz` 以下のビンを128行に再サンプル
+5. **dB変換**: 最大値基準、ダイナミックレンジ80dB
+6. **時間方向の間引き**: フレーム数が `maxTimeFrames` を超える場合、バケット内の**最大値**を採用(波形の間引きと同じ考え方。短い子音が平均化で消えないようにする)
+7. **量子化**: `[-80, 0]dB → [0, 255]`、上下反転(行0 = 高周波)
+
+## アルゴリズム設計: フォルマント抽出(バックエンド、Phase 2)
+
+1. Parselmouth(Praat)の Burg 法: `to_formant_burg(time_step=0.01, max_number_of_formants=5, maximum_formant=5500, window_length=0.025)`
+2. 有声判定: `to_pitch(time_step=0.01)` でピッチがないフレーム、または `to_intensity()` の強度が(最大強度 − 30dB)未満のフレームは `null`
+3. F1〜F3 を Hz の整数に丸めて返す
+
+`maximum_formant` は話者に依存する(Praatの推奨: 成人男性5000Hz / 成人女性5500Hz)。Phase 2では5500Hz固定とし、精度を見て設定項目化を検討する。
+
+## 端末側の描画: スペクトログラム
+
+1. `values`(uint8)を256エントリのカラーマップ(viridis系、色覚多様性に配慮した知覚的に均一な配色)でRGBAに変換する(純粋関数 `spectrogramColormap`)
+2. Skia の `Image` として一度だけ生成し(解析結果が変わった時のみ)、表示エリアに引き伸ばして描画する。1セルごとに矩形要素を作らない(60秒で約12.8万要素になるため)
+3. 再生位置の縦棒は画像とは別に描画し、100ms間隔の位置更新で画像を再生成しない
+4. (Phase 2) F1/F2/F3 を描画座標の折れ線に変換し(`null` で線を分割、表示幅より点が多ければ間引く)、画像の上に重ねる
 
 ## アルゴリズム設計: 波形データの間引き(ダウンサンプリング)
 
@@ -362,6 +643,9 @@ function normalize(peaks: number[]): number[] {
 | 上半分直下 | 練習音声の操作ボタン(再生/一時停止、早送り、巻き戻し、速度選択) |
 | 画面下半分 | 録音音声の波形 + 再生位置バー |
 | 下半分直下 | 録音音声の操作ボタン(録音/停止、再生、早送り、巻き戻し) |
+| 各ペインのヘッダー行(右側) | 表示切替「波形 / スペクトログラム」(音響分析機能。解析APIが未設定のビルドでは非表示) |
+
+**スペクトログラム表示時**: 波形表示エリアと同じ領域をスペクトログラムに置き換える(レイアウトの比率は変えない)。左端に周波数目盛り(1k〜5kHz)、Phase 2では右上に現在位置の F1/F2/F3 数値を半透明で重ねる。
 
 ### カラーコーディング
 
@@ -370,6 +654,8 @@ function normalize(peaks: number[]): number[] {
 - 再生位置バー(縦線): 練習用音声・録音音声とも赤色に統一する(波形バーの色とは独立させ、
   どちらのペインでも同じ色で「現在位置」であることが直感的に分かるようにする)
 - 録音中インジケーター: 赤色の点滅または録音ボタンの赤色反転
+- スペクトログラム: viridis系カラーマップ(弱=濃紺 → 強=黄)。練習用/録音の区別はペインの位置・ヘッダーの色で行う
+- フォルマント線(Phase 2): F1=白、F2=マゼンタ、F3=シアン(スペクトログラムの配色上で判別しやすく、再生位置バーの赤と区別できる色)
 
 ### インタラクティブモード
 
@@ -406,6 +692,7 @@ MVPでは録音を永続保存しないため、`recordings/current.<ext>` の1�
 - MVPは音声データを端末内のみで扱い、ネットワーク送信を行わない(PRDのプライバシー方針に対応)
 - マイク・ファイルアクセス権限は、実際に録音操作/ファイル選択操作を行う直前にOSの許可ダイアログを表示する(必要最小限のタイミングでの権限要求)
 - 録音の一時ファイルはアプリ専用の一時ディレクトリに保存し、他アプリからアクセスできない領域を使用する
+- **音響分析機能の例外**: スペクトログラム表示を選んだ場合のみ、初回同意のうえで音声を解析APIへHTTPS送信する。サーバーは音声・解析結果を保存せず、ログに音声内容を出力しない。APIは静的APIキーで保護する(個人利用フェーズ。詳細は `architecture.md`「セキュリティアーキテクチャ」)
 
 ## エラーハンドリング
 
@@ -418,6 +705,11 @@ MVPでは録音を永続保存しないため、`recordings/current.<ext>` の1�
 | 録音中にストレージ容量不足 | 録音を安全に停止し、これまでの録音データを破棄 | 「端末の空き容量が不足しているため録音を停止しました」 |
 | 録音中にアプリがバックグラウンドに遷移 | 録音を安全に停止する(継続はサポートしない。理由は下記) | 「録音がバックグラウンド遷移により停止しました」 |
 | 再生エンジンの内部エラー | 再生を停止し、状態を `idle` にリセット | 「再生中にエラーが発生しました。もう一度お試しください」 |
+| 解析APIに接続できない(オフライン・タイムアウト) | 解析状態を `error` にする。再生・録音・波形表示は継続 | スペクトログラム領域に「解析サーバーに接続できませんでした」+ 再試行ボタン |
+| 解析対象が120秒超 / 20MB超 | 送信前に判定できる場合は送信しない | 「スペクトログラムは120秒以内の音声のみ表示できます」 |
+| 解析APIが音声をデコードできない | 解析状態を `error` にする | 「この音声は解析できませんでした」 |
+| 解析APIの認証エラー・内部エラー | 解析状態を `error` にする | 「解析中にエラーが発生しました」+ 再試行ボタン |
+| 送信への同意を拒否 | 送信せず表示モードを「波形」に戻す | (表示なし) |
 
 **バックグラウンド遷移時の判断根拠**: PRDの非機能要件は「録音データが失われず継続または安全に停止される」と2つの選択肢を許容しているが、iOS/AndroidともバックグラウンドでのマイクI/O継続には追加のOS権限設定・バックグラウンド実行時間制限への対応が必要であり、MVPの開発コストに見合わないと判断した。そのため本書では「安全停止」のみを採用する。バックグラウンド録音継続がユーザーから強く求められた場合は、P1以降で追加検討する。
 
@@ -458,9 +750,13 @@ sequenceDiagram
 - `WaveformService.generate()` のダウンサンプリング・正規化ロジック(境界値: 空配列、1要素、targetSampleCountより少ない要素数)
 - `PracticePlaybackController` の状態遷移(play/pause/seek/速度変更)
 - `RecordingController` の状態遷移、および新規録音開始時の前回ファイル破棄ロジック
+- `AnalysisApiClient` のレスポンス検証・エラー変換、`AnalysisController` のキャッシュ・invalidate・古いレスポンス破棄
+- `spectrogramColormap` / `formantPath` の純粋関数
+- バックエンド: デコード、スペクトログラム(正弦波で既知の周波数行が最大)、フォルマント(既知フォルマントの合成母音で±10%)、APIのエラーコード
 
 ### 統合テスト
 - 「練習音声読み込み→再生→録音ボタンで自動一時停止→録音→自動再生」の一連のコアフロー
+- 表示切替 → 同意ダイアログ(同意/拒否)→ 解析 → 描画のフロー、および録音停止時に自動再生が解析より先に開始されること
 - マイク権限拒否時のフロー(確認ダイアログ表示 → 「設定を開く」タップで `Linking.openSettings()` が呼ばれることをモックで検証、「キャンセル」タップで録音操作前の状態に戻ることを検証)
 
 ### E2Eテスト

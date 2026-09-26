@@ -5,7 +5,7 @@
 このドキュメントは、Repeating Recorder プロジェクト内で使用される用語の定義を管理します。
 `docs/design/product-requirements.md`、`functional-design.md`、`architecture.md`、`repository-structure.md`、`development-guidelines.md` で使われる用語を統一的に定義するものです。
 
-**更新日**: 2026-09-21
+**更新日**: 2026-09-26(Issue #11: 音響分析機能の用語を追加)
 
 ## ドメイン用語
 
@@ -76,6 +76,57 @@
 **データモデル**: `mobile/src/types/WaveformData.ts`
 
 **英語表記**: Waveform Data
+
+### 音響分析機能 (Acoustic Analysis Features)
+
+**定義**: スペクトログラム表示(Phase 1)とフォルマント重畳表示(Phase 2)の総称(PRD機能4・5、Issue #11)
+
+**説明**: コア機能(再生・録音・比較再生・波形)が端末内で完結するのに対し、音響分析機能は音声解析をバックエンド(解析API)で行う付加機能である。ユーザーが表示モードを「スペクトログラム」に切り替え、送信に同意した場合のみ動作し、失敗してもコア機能には影響しない。
+
+**関連用語**: [スペクトログラム](#スペクトログラム-spectrogram)、[フォルマント](#フォルマント-formant)、[解析API](#解析api-analysis-api)
+
+### スペクトログラム (Spectrogram)
+
+**定義**: 音声の時間変化を「横軸=時間、縦軸=周波数、色=その周波数成分の強さ」で表したヒートマップ
+
+**説明**: 短時間フーリエ変換(STFT)で得られる。波形(振幅)では見えない、母音の音色(フォルマントの位置)や摩擦音(s/ʃ など)の周波数帯域の違いを観察できる。本プロダクトでは解析APIが表示用に間引き・uint8量子化したものを返し、端末が Skia で描画する。
+
+**関連用語**: [STFT](#stft-short-time-fourier-transform)、[フォルマント](#フォルマント-formant)、[表示モード](#表示モード-display-mode)
+
+**データモデル**: `SpectrogramData`(`mobile/src/types/AudioAnalysis.ts`)
+
+**使用例**:
+- 「録音ペインをスペクトログラム表示に切り替えて、お手本との 'ship' の母音の違いを見る」
+
+**英語表記**: Spectrogram
+
+### フォルマント (Formant)
+
+**定義**: 声道(喉〜口・唇)の共鳴によって強調される周波数帯。低い方から第1フォルマント(F1)、第2フォルマント(F2)、第3フォルマント(F3)と呼ぶ
+
+**説明**: 母音の聞こえ方を主に決める音響的特徴。おおまかに、**F1は口の開き(舌の高さ)**に対応し口を大きく開けるほど高く、**F2は舌の前後位置**に対応し舌が前にあるほど高い。F3は r の音(アメリカ英語の /ɹ/)などで大きく下がる。本プロダクトでは Parselmouth(Praat)の Burg 法で10ms間隔に推定し、スペクトログラム上に線で重ねる(Phase 2)。無声区間・無音区間では値を持たない(`null`)。
+
+**注意**: フォルマント値には話者差(声道の長さ)があり、F1/F2だけから発音の正誤を断定することはできない(発音診断はPhase 3の検討事項)。
+
+**関連用語**: [スペクトログラム](#スペクトログラム-spectrogram)、[Parselmouth](#parselmouth-praat)
+
+**データモデル**: `FormantTrack`(`mobile/src/types/AudioAnalysis.ts`)
+
+**英語表記**: Formant(F1 / F2 / F3)
+
+### 表示モード (Display Mode)
+
+**定義**: 各ペイン(練習音声/録音音声)の表示エリアに何を描画するかの設定。`'waveform'`(波形、既定)と `'spectrogram'`(スペクトログラム)の2種類
+
+**説明**: ペインごとに独立して切り替えられる。`MainScreen` が保持する。Phase 2 では、スペクトログラム表示時にフォルマント線の表示ON/OFFを別途切り替えられる。
+
+**データモデル**: `DisplayMode`(`mobile/src/types/AnalysisState.ts`)
+
+### 送信同意 (Analysis Consent)
+
+**定義**: 音響分析のために音声を解析サーバーへ送信することへの、ユーザーの同意
+
+**説明**: 初めてスペクトログラム表示に切り替えたときにダイアログで確認し、同意を `AnalysisConsentStore` で端末に保存する。同意がない限り音声はサーバーに送信されない(PRDのプライバシー方針の例外条件)。
 
 ## 技術用語
 
@@ -223,11 +274,75 @@
 
 **公式サイト**: https://fastapi.tiangolo.com/
 
-**本プロジェクトでの用途**: MVPでは未使用。P2(AI発音変換)でバックエンドが必要になった場合に、`backend/` 配下で採用予定
+**本プロジェクトでの用途**: 音響分析機能の解析API(`backend/`)で採用する。コア機能(MVP)では使用しない。将来のP2(AI発音変換)も同じバックエンドに追加する
 
 **関連ドキュメント**: [アーキテクチャ設計書](./architecture.md#テクノロジースタック)
 
-**関連用語**: なし
+**関連用語**: [解析API](#解析api-analysis-api)
+
+### 解析API (Analysis API)
+
+**定義**: 音響分析機能のために `backend/` に実装する、音声を受け取りスペクトログラム・フォルマントを返すHTTP API(`POST /api/v1/analysis`)
+
+**説明**: FastAPI 製、Google Cloud Run 上で動作するステートレスなAPI。音声・解析結果を保存しない。静的APIキー(`X-API-Key`)で保護する。仕様は `functional-design.md`「API設計」を参照。
+
+**関連用語**: [FastAPI](#fastapi)、[Cloud Run](#cloud-run)、[コールドスタート](#コールドスタート-cold-start)
+
+### Cloud Run
+
+**定義**: Google Cloud のサーバーレスなコンテナ実行サービス。リクエスト量に応じてコンテナ(インスタンス)を自動で増減し、0台まで縮退できる
+
+**公式サイト**: https://cloud.google.com/run
+
+**本プロジェクトでの用途**: 解析APIの実行環境(asia-northeast1、1 vCPU / 1GiB。推奨設定は `architecture.md` 参照)。姉妹プロジェクト(VoiceTranscript)と同じ構成
+
+### コールドスタート (Cold Start)
+
+**定義**: Cloud Run のインスタンスが0台の状態でリクエストが来た時に、コンテナの起動とライブラリの読み込みが発生して応答が遅くなる現象
+
+**説明**: 解析APIでは librosa 等の読み込みで約2.5秒 + コンテナ起動が加わる(Issue #11の実測)。アプリ起動時に `GET /healthz` を送る「ウォームアップ」で、ユーザーが表示を切り替える時点までにインスタンスを起動させておく
+
+### STFT (Short-Time Fourier Transform)
+
+**定義**: 短時間フーリエ変換。音声を短い時間窓(本プロダクトでは25ms、10msずつずらす)に区切り、窓ごとに周波数成分を計算する処理
+
+**本プロジェクトでの用途**: スペクトログラムの生成(librosa の `stft`)
+
+**関連用語**: [スペクトログラム](#スペクトログラム-spectrogram)
+
+### librosa
+
+**定義**: Pythonの音声・音楽信号処理ライブラリ
+
+**公式サイト**: https://librosa.org/
+
+**本プロジェクトでの用途**: 解析APIでの STFT・dB変換
+
+### Parselmouth (Praat)
+
+**定義**: 音声学の標準的な解析ソフトウェア Praat の機能を Python から利用するためのライブラリ(パッケージ名 `praat-parselmouth`)
+
+**公式サイト**: https://parselmouth.readthedocs.io/
+
+**本プロジェクトでの用途**: 解析APIでのフォルマント推定(Burg法)、有声判定のためのピッチ・強度の計算(Phase 2)
+
+**関連用語**: [フォルマント](#フォルマント-formant)
+
+### PyAV
+
+**定義**: FFmpeg の Python バインディング(パッケージ名 `av`)。wheel に FFmpeg のライブラリを同梱している
+
+**本プロジェクトでの用途**: 解析APIで、アップロードされた音声(MP3/WAV/M4A/AAC)をデコードし 16kHz モノラルに変換する
+
+### React Native Skia
+
+**定義**: Shopify が提供する、Skia(Google製2Dグラフィックスエンジン)を React Native から使うためのライブラリ(`@shopify/react-native-skia`)
+
+**公式サイト**: https://shopify.github.io/react-native-skia/
+
+**本プロジェクトでの用途**: スペクトログラム画像の描画とフォルマント線の重畳(`SpectrogramView`)。波形は従来どおり react-native-svg で描画する
+
+**関連用語**: [react-native-svg](#react-native-svg)、[スペクトログラム](#スペクトログラム-spectrogram)
 
 ## 略語・頭字語
 
@@ -415,6 +530,26 @@ stateDiagram-v2
 
 **関連エンティティ**: [Recording](#recording)、[PlaybackState](#playbackstate)
 
+### AudioAnalysis
+
+**定義**: 解析APIのレスポンスを端末側で変換した音響分析結果(メモリ上のみ、永続化しない)
+
+**主要フィールド**:
+- `durationMs`: 音声の長さ
+- `spectrogram`: `SpectrogramData`(`timeFrames` × `freqBins` の uint8 値、`maxFrequencyHz` 等)
+- `formants`: `FormantTrack | null`(F1/F2/F3 の時系列。Phase 1 では `null`)
+
+**関連エンティティ**: [PracticeTrack](#practicetrack)、[Recording](#recording)
+
+### AnalysisState
+
+**定義**: 練習音声・録音音声それぞれの音響分析の状態(`AnalysisController` が保持)
+
+**主要フィールド**:
+- `status`: `'idle' | 'loading' | 'ready' | 'error'`
+- `analysis`: [AudioAnalysis](#audioanalysis)(`ready` の時のみ)
+- `error`: [AnalysisError](#analysiserror)(`error` の時のみ)
+
 ## エラー・例外
 
 ### AudioLoadError
@@ -434,6 +569,25 @@ stateDiagram-v2
 **使用例**:
 ```typescript
 throw new AudioLoadError('音声ファイルを読み込めませんでした', fileUri);
+```
+
+### AnalysisError
+
+**クラス名**: `AnalysisError`
+
+**継承元**: `Error`
+
+**発生条件**: 音響分析(解析APIの呼び出し)に失敗した場合。`code` で種類を区別する: `'network'`(オフライン等)、`'timeout'`、`'unauthorized'`、`'fileTooLarge'`、`'audioTooLong'`、`'unsupportedAudio'`、`'server'`
+
+**対処方法**:
+- ユーザー: 通信環境を確認して再試行する。120秒を超える音声は解析対象外
+- 開発者: APIのURL・キーの設定、Cloud Run のログ(リクエストID・エラーコード)を確認する
+
+**実装箇所**: `mobile/src/types/AnalysisError.ts`
+
+**使用例**:
+```typescript
+throw new AnalysisError('audioTooLong', 'スペクトログラムは120秒以内の音声のみ表示できます');
 ```
 
 ### PermissionDeniedError
@@ -457,12 +611,23 @@ throw new PermissionDeniedError('microphone');
 
 ## 索引
 
+### あ行
+- [音響分析機能](#音響分析機能-acoustic-analysis-features) - ドメイン用語
+
 ### か行
+- [解析API](#解析api-analysis-api) - 技術用語
+- [コールドスタート](#コールドスタート-cold-start) - 技術用語
 - [コントローラー/サービス](#コントローラーサービス-controllerservice) - アーキテクチャ用語
+
+### さ行
+- [スペクトログラム](#スペクトログラム-spectrogram) - ドメイン用語
+- [送信同意](#送信同意-analysis-consent) - ドメイン用語
 
 ### は行
 - [波形データ](#波形データ-waveform-data) - ドメイン用語
 - [比較再生](#比較再生) - ドメイン用語
+- [表示モード](#表示モード-display-mode) - ドメイン用語
+- [フォルマント](#フォルマント-formant) - ドメイン用語
 
 ### ら行
 - [リピーティング](#リピーティング-repeating) - ドメイン用語
@@ -471,8 +636,12 @@ throw new PermissionDeniedError('microphone');
 - [録音](#録音-recording) - ドメイン用語
 
 ### A-Z
+- [AnalysisError](#analysiserror) - エラー・例外
+- [AnalysisState](#analysisstate) - データモデル用語
+- [AudioAnalysis](#audioanalysis) - データモデル用語
 - [AudioEngine](#audioengine) - アーキテクチャ用語
 - [AudioLoadError](#audioloaderror) - エラー・例外
+- [Cloud Run](#cloud-run) - 技術用語
 - [Config Plugin](#config-plugin) - 技術用語
 - [Continuous Native Generation (CNG)](#continuous-native-generation-cng) - 技術用語
 - [EAS Build](#eas-build) - 技術用語
@@ -481,20 +650,25 @@ throw new PermissionDeniedError('microphone');
 - [expo-dev-client](#expo-dev-client) - 技術用語
 - [FastAPI](#fastapi) - 技術用語
 - [KPI](#kpi) - 略語
+- [librosa](#librosa) - 技術用語
 - [MVP](#mvp) - 略語
 - [New Architecture](#new-architecture) - 技術用語
 - [P0 / P1 / P2](#p0--p1--p2) - 略語
+- [Parselmouth (Praat)](#parselmouth-praat) - 技術用語
 - [PermissionDeniedError](#permissiondeniederror) - エラー・例外
 - [PlaybackState](#playbackstate) - データモデル用語
 - [PlaybackStatus](#playbackstatus再生状態) - ステータス・状態
 - [PracticeTrack](#practicetrack) - データモデル用語
 - [PRD](#prd) - 略語
+- [PyAV](#pyav) - 技術用語
 - [React Native](#react-native) - 技術用語
+- [React Native Skia](#react-native-skia) - 技術用語
 - [React Native Testing Library](#react-native-testing-library) - 技術用語
 - [react-native-svg](#react-native-svg) - 技術用語
 - [Recording](#recording) - データモデル用語
 - [RecordingState](#recordingstate) - データモデル用語
 - [RecordingStatus](#recordingstatus録音状態) - ステータス・状態
+- [STFT](#stft-short-time-fourier-transform) - 技術用語
 - [TypeScript](#typescript) - 技術用語
 - [Vitest](#vitest) - 技術用語
 - [WaveformData](#waveformdata) - データモデル用語

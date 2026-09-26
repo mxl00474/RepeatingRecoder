@@ -1,0 +1,140 @@
+# タスクリスト
+
+## 🚨 タスク完全完了の原則
+
+**このファイルの全タスクが完了するまで作業を継続すること**
+
+### 必須ルール
+- **全てのタスクを`[x]`にすること**
+- 「時間の都合により別タスクとして実施予定」は禁止
+- 「実装が複雑すぎるため後回し」は禁止
+- 未完了タスク(`[ ]`)を残したまま作業を終了しない
+
+### 実装可能なタスクのみを計画
+- 計画段階で「実装可能なタスク」のみをリストアップ
+- 「将来やるかもしれないタスク」は含めない
+- 「検討中のタスク」は含めない
+
+### タスクスキップが許可される唯一のケース
+以下の技術的理由に該当する場合のみスキップ可能:
+- 実装方針の変更により、機能自体が不要になった
+- アーキテクチャ変更により、別の実装方法に置き換わった
+- 依存関係の変更により、タスクが実行不可能になった
+
+スキップ時は必ず理由を明記:
+```markdown
+- [x] ~~タスク名~~(実装方針変更により不要: 具体的な技術的理由)
+```
+
+### ⏸ Issue #11 固有の進め方
+
+Issue本文の指示により、**フェーズ0(調査・ドキュメント作成)の完了時点で作業を止め、ユーザーのレビューを受けてからフェーズ1以降に着手する**。フェーズ1以降の未完了タスクは、この指示に基づく「レビュー待ち」であり、スキップではない。
+
+また Phase 2(フェーズ5〜6)は「Phase 1 がうまく行ったら」着手する(Issue本文)ため、フェーズ4完了時点でも一度ユーザーに確認する。
+
+---
+
+## フェーズ0: 調査・ドキュメント作成(本セッション)
+
+- [x] Issue #11 と `docs/ideas/english_pronunciation_spectrogram_formant_implementation.md` の読み込み(5章・6章はスコープ外)
+- [x] 既存の永続ドキュメント・実装(`mobile/src/`、`backend/`、CI)の調査
+- [x] 実現可能性調査: librosa + Parselmouth + PyAV による処理時間の実測(3/10/30/60/120秒、1コア固定)
+  - [x] 合成音声 → AAC/M4A エンコード → デコード → STFT → フォルマント → JSON のベンチマーク作成(`benchmark/bench.py`)
+  - [x] フォルマント処理の内訳、ピッチ推定コスト、コールドスタート時間、メモリ使用量の計測
+- [x] ステアリングファイル作成(`requirements.md` / `design.md` / `tasklist.md`)
+- [x] `docs/design/product-requirements.md` 更新(prd-writing スキル)
+- [x] `docs/design/functional-design.md` 更新(functional-design スキル)
+- [x] `docs/design/architecture.md` 更新(architecture-design スキル)
+- [x] `docs/design/repository-structure.md` 更新(repository-structure スキル)
+- [x] `docs/design/development-guidelines.md` 更新(development-guidelines スキル)
+- [x] `docs/design/glossary.md` 更新(glossary-creation スキル)
+- [x] `CLAUDE.md`「現在の実装状態」の更新
+- [x] ⏸ ユーザーへレビュー依頼(ここで停止)
+
+## フェーズ1: 技術検証(レビュー承認後に着手)
+
+- [ ] レビュー論点(`design.md`「レビュー論点」)の回答を `requirements.md` / `design.md` / `docs/design/` に反映
+- [ ] Android実機で録音した `.m4a` と、実際の練習音声(MP3/M4A)を PyAV でデコードできることをローカルで確認
+- [ ] 実際の英語音声で `benchmark/bench.py` 相当の処理を行い、スペクトログラム・フォルマントが妥当に見えることを確認(Praat の表示と目視比較)
+
+## フェーズ2: バックエンド Phase 1(スペクトログラムAPI)
+
+- [ ] `backend/` の骨格作成(`main.py`、`pyproject.toml`、`requirements.txt`、`requirements-dev.txt`、`src/` / `tests/` パッケージ)
+- [ ] `src/config.py`(pydantic-settings)と `src/errors.py`(ドメイン例外)
+- [ ] `src/services/audio_decoder.py` + テスト(16kHzモノラル化、破損データ、長さ上限)
+- [ ] `src/services/spectrogram_service.py` + テスト(正弦波のピーク行、形状、最大値プーリング、無音)
+- [ ] `src/models/analysis.py`(camelCase エイリアスのレスポンスモデル)
+- [ ] `src/services/analysis_service.py` + テスト
+- [ ] `src/api/dependencies.py`(APIキー検証)+ `src/api/analysis_router.py`(サイズ上限、例外 → HTTPエラー)+ テスト
+- [ ] `GET /healthz`
+- [ ] `ruff check` / `ruff format --check` / `mypy` / `pytest --cov=src --cov-fail-under=80` がすべて成功
+- [ ] `Dockerfile` を本構成用に書き換え(alembic 削除)、ローカルでイメージビルド・起動確認
+- [ ] `.github/workflows/backend-ci.yml` から不要な環境変数(OPENAI / JWT / DATABASE_URL)を削除
+- [ ] `docs/operations/deploy-cloud-run.md` 作成(Secret Manager、デプロイコマンド、推奨設定)
+- [ ] `.github/workflows/backend-deploy.yml` 作成(develop マージ時に Cloud Run へデプロイ)
+- [ ] Cloud Run 上で 10/30/60秒 の処理時間・コールドスタート時間を計測し、`design.md` に記録
+
+## フェーズ3: モバイル Phase 1(スペクトログラム表示)
+
+- [ ] 型定義追加(`SpectrogramData` / `AudioAnalysis` / `AnalysisState` / `DisplayMode` / `AnalysisError`)
+- [ ] `services/AnalysisApiClient.ts` + テスト(multipart送信、base64デコード、形状検証、エラー変換、タイムアウト、`warmUp`)
+- [ ] `services/AnalysisConsentStore.ts` + テスト
+- [ ] `controllers/AnalysisController.ts` + テスト(キャッシュ、invalidate、古いレスポンスの破棄)
+- [ ] `services/spectrogramColormap.ts` + テスト
+- [ ] `hooks/useSeekResponder.ts` を `WaveformView` から切り出し + テスト(既存テストが通ること)
+- [ ] `@shopify/react-native-skia` 導入(`npx expo install`)、Vitest 用モック・エイリアス追加
+- [ ] `components/SpectrogramView.tsx` + テスト(画像・周波数目盛り・再生位置バー・ローディング・エラー/再試行)
+- [ ] `components/DisplayModeToggle.tsx` + テスト
+- [ ] `PracticePane` / `RecordingPane` に表示切替を統合 + テスト更新
+- [ ] `MainScreen` に同意ダイアログ・解析呼び出し・invalidate・ウォームアップを統合 + 統合テスト
+- [ ] API URL/キー未設定時に切替UIを表示しないことを確認
+- [ ] `npm test`(カバレッジ80%以上)/ `npm run lint` / `npm run typecheck` が成功
+- [ ] dev client を再ビルド(ネイティブ依存追加のため)し、Android実機で表示・シーク・待ち時間を確認
+
+## フェーズ4: Phase 1 の振り返り
+
+- [ ] 実機での待ち時間・使用感を記録し、Phase 2 に進むかをユーザーに確認
+
+## フェーズ5: バックエンド Phase 2(フォルマント)
+
+- [ ] `src/services/formant_service.py` + テスト(既知フォルマントの合成母音で ±10%、無音区間が `None`)
+- [ ] `analysis_service` / レスポンスモデルに `formants` を追加 + テスト
+- [ ] 60秒の音声で処理時間3秒以内(Cloud Run)を確認
+
+## フェーズ6: モバイル Phase 2(フォルマント重畳)
+
+- [ ] 型定義 `FormantTrack` 追加、`AnalysisApiClient` のレスポンス検証に追加
+- [ ] `services/formantPath.ts` + テスト(`null` での分割、間引き)
+- [ ] `SpectrogramView` に F1/F2/F3 の線を重畳(色分け)+ テスト
+- [ ] `DisplayModeToggle` にフォルマント ON/OFF を追加 + テスト
+- [ ] `components/FormantReadout.tsx`(現在位置の F1/F2/F3 数値表示)+ テスト
+- [ ] `npm test` / `npm run lint` / `npm run typecheck` が成功
+- [ ] Android実機で確認
+
+## フェーズ7: 品質チェックとドキュメント
+
+- [ ] implementation-validator による検証
+- [ ] `docs/design/` の記載と実装の差分を反映
+- [ ] 振り返りの記載
+
+---
+
+## 実装後の振り返り
+
+### フェーズ0(調査・ドキュメント作成)完了時点の記録
+
+**完了日**: 2026-09-26
+
+**計画と実績の差分**:
+- Issueの指示どおり、実装には着手せず調査とドキュメント作成で停止した
+- 当初はパフォーマンスを文献ベースで見積もる予定だったが、サンドボックスで librosa / Parselmouth / PyAV を導入でき、1コア固定での**実測**に切り替えた。M4A(AAC)のエンコード・デコードまで含めて計測できた
+- 姉妹プロジェクト(VoiceTranscript)のバックエンド構成は、本セッションでは参照権限がなく直接確認できなかった。本リポジトリに既に存在する `backend/Dockerfile`・`backend-ci.yml`(姉妹プロジェクト由来と思われる構成)と既存ドキュメントの記述をもとに設計した
+
+**学んだこと**:
+- 処理時間のボトルネックはSTFTではなく Praat の Burg 法によるフォルマント推定(60秒で約0.6秒)と、有声判定用のピッチ推定(約0.3秒)。STFT自体は0.05秒程度
+- 60秒の音声でもサーバー処理は約1.2秒(Phase 2込み)で、待ち時間の支配要因はアップロードとコールドスタート(ライブラリ読み込み約2.5秒)
+- 表示幅に合わせて間引き・uint8量子化すれば、レスポンスは60秒でも約150KB(gzip)に収まる
+
+**次回への改善提案**:
+- フェーズ1の最初に、Android実機の録音ファイルでのデコード確認を行う(端末側で過去に失敗した経緯があるため)
+- Cloud Run 実環境での計測値で `design.md` の見積もりを更新する
