@@ -122,6 +122,14 @@
 
 **データモデル**: `DisplayMode`(`mobile/src/types/AnalysisState.ts`)
 
+### 表示窓 (Viewport Window)
+
+**定義**: スペクトログラム表示時に、表示エリアに描画する時間区間。既定3秒(1秒/3秒/10秒/全体を切替)
+
+**説明**: 音声全体をペイン幅に収めると、60秒の音声では1単語が数ピクセル幅になりフォルマントを読み取れない。そのため表示窓で拡大し、再生中は再生位置に追従してスクロールする。波形表示は従来どおり音声全体を表示する。
+
+**関連用語**: [スペクトログラム](#スペクトログラム-spectrogram)、[表示モード](#表示モード-display-mode)
+
 ### 送信同意 (Analysis Consent)
 
 **定義**: 音響分析のために音声を解析サーバーへ送信することへの、ユーザーの同意
@@ -536,7 +544,7 @@ stateDiagram-v2
 
 **主要フィールド**:
 - `durationMs`: 音声の長さ
-- `spectrogram`: `SpectrogramData`(`timeFrames` × `freqBins` の uint8 値、`maxFrequencyHz` 等)
+- `spectrogram`: `SpectrogramData`(10ms間隔の `timeFrames` × 128行の `freqBins` の uint8 値、`frequencyScale` / `minFrequencyHz` / `maxFrequencyHz` 等)
 - `formants`: `FormantTrack | null`(F1/F2/F3 の時系列。Phase 1 では `null`)
 
 **関連エンティティ**: [PracticeTrack](#practicetrack)、[Recording](#recording)
@@ -626,6 +634,7 @@ throw new PermissionDeniedError('microphone');
 ### は行
 - [波形データ](#波形データ-waveform-data) - ドメイン用語
 - [比較再生](#比較再生) - ドメイン用語
+- [表示窓](#表示窓-viewport-window) - ドメイン用語
 - [表示モード](#表示モード-display-mode) - ドメイン用語
 - [フォルマント](#フォルマント-formant) - ドメイン用語
 

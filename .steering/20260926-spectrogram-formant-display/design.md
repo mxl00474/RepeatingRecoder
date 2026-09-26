@@ -38,8 +38,10 @@ Issueで最も懸念されていた「数十秒の音声で現実的な時間で
 | アップロード(expo-audio HIGH_QUALITY 約128kbps → 約1MB。4G上り5〜10Mbps / Wi-Fi) | 0.3〜2秒 | 同左 |
 | Cloud Run コンテナ起動 + ライブラリ読み込み | 0秒 | 約3〜5秒 |
 | サーバー処理(Phase 1: 約0.3秒 / Phase 2: 約1.2秒) | 0.3〜1.2秒 | 同左 |
-| レスポンス受信(約150KB)+ 端末側デコード・描画(12.8万ピクセルのカラーマップ変換) | 0.2〜0.4秒 | 同左 |
-| **合計** | **約1〜4秒** | **約4〜8秒** |
+| レスポンス受信(約650〜720KB、下記「表示方式の見直し」参照)+ 端末側デコード・描画(約77万ピクセルのカラーマップ変換) | 0.4〜0.8秒 | 同左 |
+| **合計** | **約1.5〜4.5秒** | **約4.5〜8.5秒** |
+
+> 当初は表示幅(最大2000列)まで間引いて約150KBで返す設計だったが、ユーザーから共有された参考画像(0.5秒程度の区間を拡大表示)を踏まえ、**10ms解像度のまま返し端末で拡大・スクロール表示する**方式に変更した(下記「表示方式の見直し」)。上表はその変更後の値。
 
 ### 結論
 
@@ -52,6 +54,43 @@ Issueで最も懸念されていた「数十秒の音声で現実的な時間で
 - Cloud Run の vCPU はサンドボックスのコアより遅い可能性がある(1〜1.5倍程度を見込む)。Phase 1 のデプロイ後、実環境で同スクリプト相当の計測を行う
 - 合成音声での計測。実音声でも計算量(フレーム数に比例)は変わらないが、フォルマント推定の**精度**は実音声で確認が必要
 - **Android の expo-audio 録音(.m4a)のデコード**: 端末側の `react-native-audio-api` では `aac_latm` 系と思われるデコーダー不足で失敗した経緯がある(`docs/design/architecture.md`「録音音声のみ方式を変更した理由」)。PyAV のwheelは全デコーダーを含むFFmpegを同梱しているため問題ない見込みだが、**実機の録音ファイルでのデコード確認をPhase 1の最初のタスクにする**
+
+### 表示方式の見直し(レビュー後、参考画像を踏まえて変更)
+
+ユーザーから共有された参考画像は、**約0.5秒(1単語程度)の区間**を、縦軸 0〜8kHz(500/1k/2k/4k/8k がほぼ等間隔の**対数軸**)、青→水色→黄→赤の**虹色系カラーマップ**で表示し、右側に F1/F2/F3 のラベルを付けたものだった。当初設計との差分と対応:
+
+| 観点 | 参考画像 | 当初設計 | 変更後 |
+|------|---------|---------|-------|
+| 表示する時間幅 | 約0.5秒 | 音声全体をペイン幅に収める(60秒なら1単語が数ピクセル幅になり、フォルマントは読み取れない) | **表示窓(既定3秒、1秒/3秒/10秒/全体を切替)を再生位置に追従してスクロール**。そのためAPIは10ms解像度のまま返す |
+| 周波数軸 | 対数軸、0〜8kHz | 線形 0〜5kHz | **既定は対数軸 100Hz〜8kHz**(低域のF1を広く、摩擦音の高域まで表示)。APIは線形(0〜5kHz、フォルマントの詳細観察向け)にも対応し、Phase 2で端末側の切替を追加 |
+| 配色 | 虹色系(jet) | viridis系 | **turbo**(jetに近い見た目で、jetより明るさの変化が滑らかで偽の境界が出にくい改良版の虹色マップ) |
+| フォルマント | 右側に F1/F2/F3 のラベル | 時系列の線 + 右上に数値 | **時系列の線 + 右端に各フォルマントの現在値ラベル(線の高さに合わせて配置)**。実際の発話ではフォルマントは音素ごとに動くため、参考画像のような水平の帯ではなく線で表す |
+
+**転送量の実測(60秒、10ms解像度 = 6001列 × 128行)**:
+
+| 形式 | 線形 0〜5kHz | 対数 100Hz〜8kHz |
+|------|------------|----------------|
+| uint8 → base64 → JSON(gzip) | 721KB | 644KB |
+| uint8 そのまま(gzip、バイナリ応答の場合) | 639KB | 450KB |
+| サーバーで着色したPNG(参考: 代替案B) | 1,291KB(生成0.34秒) | 886KB(生成0.25秒) |
+
+端末側のカラーマップ変換(約77万ピクセル)は Node.js で約7ms。Hermes はこれより遅いが、数十ms程度と見込む。
+
+> 参考画像の F2 のラベル「約1〜1.5kHz」は 2,000Hz の目盛り付近、F3 のラベル「約2.5〜3.5kHz」は 4,000Hz の目盛り付近に描かれており、ラベルの範囲と縦軸の位置がずれている(説明用の画像と思われる)。本実装では推定値を縦軸上の正しい位置に描く。
+
+### 描画方式の決定: Skia(レビュー論点5)
+
+ユーザーから「パフォーマンス・品質を考慮してよい方を選択」との依頼を受け、**Skia(代替案A)を採用**する。
+
+| 観点 | A. Skia(uint8を端末で着色) | B. サーバーPNG + react-native-svg |
+|------|---------------------------|-------------------------------|
+| 転送量(60秒) | 644〜721KB | 886〜1,291KB(約1.4〜1.8倍) |
+| サーバーCPU | 追加なし | PNG生成で +0.25〜0.34秒/リクエスト |
+| 追従スクロール中の描画 | 画像・フォルマント線・再生位置を1つのCanvas上で同じ座標変換で描画でき、再生位置の更新ごとに移動量を変えるだけで済む | 画像(`<Image>`)とSVGの2層を同期させる必要があり、60秒で6,000点×3本のSVGパスをスクロールのたびに再計算するため引っかかりが出やすい |
+| 表示切替(配色・コントラスト・フォルマントON/OFF) | 端末内で即時(再送信不要) | 配色の変更はサーバーへの再リクエストが必要 |
+| 導入コスト | ネイティブ依存の追加(dev clientの再ビルド、Vitest用モック) | 追加なし |
+
+性能(転送量・サーバーCPU・スクロール時の描画)と品質(表示の柔軟性)の両面でAが有利で、Bの利点は導入コストのみのため、Aを採用する。Skia に New Architecture 互換性などの致命的な問題が見つかった場合のみ、Bに切り替える(APIに `format=png` を追加)。
 
 ### 検討した代替案
 
@@ -98,8 +137,10 @@ graph LR
 |-----------|----|-------|------|
 | `file` | ファイル | (必須) | 音声ファイル(MP3/WAV/M4A/AAC)。最大20MB |
 | `features` | string | Phase 1: `spectrogram` / Phase 2: `spectrogram,formants` | 返す解析結果(カンマ区切り) |
-| `maxTimeFrames` | int | 1000 | スペクトログラムの時間方向の列数上限(100〜2000)。端末の表示幅(物理ピクセル)を渡す |
-| `maxFrequencyHz` | int | 5000 | スペクトログラムの上限周波数(1000〜8000) |
+| `frequencyScale` | string | `log` | 周波数軸。`log`(100Hz〜`maxFrequencyHz`、対数間隔)または `linear`(0Hz〜`maxFrequencyHz`) |
+| `maxFrequencyHz` | int | `log`: 8000 / `linear`: 5000 | スペクトログラムの上限周波数(1000〜8000) |
+
+時間方向は間引かず、常に10ms間隔(`frameDurationMs = 10`)で返す(端末側で拡大・スクロール表示するため)。
 
 **レスポンス 200** (`application/json`、gzip):
 
@@ -107,10 +148,12 @@ graph LR
 {
   "durationMs": 61234,
   "spectrogram": {
-    "timeFrames": 1000,
+    "timeFrames": 6124,
     "freqBins": 128,
-    "maxFrequencyHz": 5000,
-    "frameDurationMs": 61.234,
+    "frequencyScale": "log",
+    "minFrequencyHz": 100,
+    "maxFrequencyHz": 8000,
+    "frameDurationMs": 10,
     "dbFloor": -80,
     "encoding": "uint8-base64",
     "data": "AAECAw..."
@@ -126,6 +169,8 @@ graph LR
 ```
 
 - `spectrogram.data`: `freqBins` 行 × `timeFrames` 列の uint8 配列(行優先)。**行0が最高周波数**(画像の上端)、列0が先頭時刻。値は `0 = dbFloor(-80dB)`、`255 = 0dB(最大値基準)` の線形量子化
+- 行 `r` の中心周波数: `log` は `minFrequencyHz × (maxFrequencyHz / minFrequencyHz)^((freqBins-1-r)/(freqBins-1))`、`linear` は `maxFrequencyHz × (freqBins-1-r)/(freqBins-1)`
+- 転送量の目安(gzip後): 60秒で約650〜720KB、120秒で約1.3〜1.4MB
 - `formants`: `features` に `formants` を含まない場合は `null`。`i` 番目の値の時刻は `startMs + i * timeStepMs`。無声・無音区間は `null`
 - JSONのキーは TypeScript 側の命名に合わせて camelCase(Pydantic の `alias_generator=to_camel`)
 
@@ -137,7 +182,7 @@ graph LR
 
 | HTTP | `code` | 条件 |
 |------|--------|------|
-| 400 | `INVALID_PARAMETER` | `features` / `maxTimeFrames` / `maxFrequencyHz` が範囲外 |
+| 400 | `INVALID_PARAMETER` | `features` / `frequencyScale` / `maxFrequencyHz` が範囲外 |
 | 401 | `UNAUTHORIZED` | APIキーなし・不一致 |
 | 413 | `FILE_TOO_LARGE` | 20MB超 |
 | 415 | `UNSUPPORTED_AUDIO` | デコードできない・音声ストリームがない |
@@ -168,9 +213,9 @@ graph LR
 **処理**:
 1. プリエンファシス(係数0.97。高域のフォルマント・子音を見やすくする)
 2. `librosa.stft(n_fft=512, win_length=400(25ms), hop_length=160(10ms), window='hann')` → 振幅
-3. `maxFrequencyHz` 以下の周波数ビンに切り出し、`freqBins=128` 行に再サンプル
+3. 周波数方向を `freqBins=128` 行に再サンプル。`log` は100Hz〜`maxFrequencyHz` を対数間隔、`linear` は0Hz〜`maxFrequencyHz` を等間隔。1行が複数のFFTビンにまたがる高域では、その範囲の**最大値**を採用する(細い帯域のエネルギーが消えないようにする)
 4. `librosa.amplitude_to_db(ref=np.max, top_db=80)`
-5. 時間方向: フレーム数が `maxTimeFrames` を超える場合、列をバケットに分けて**最大値プーリング**(波形の `downsample` と同じ考え方。短い子音のエネルギーが平均で消えないようにする)
+5. 時間方向は間引かない(10ms間隔)
 6. `[-80, 0]dB → [0, 255]` に量子化し、上下反転(行0 = 高周波)
 
 **実装の要点**: 純粋関数(`np.ndarray` → `np.ndarray`)として実装し、合成正弦波(例: 1kHz)でピーク行を検証するユニットテストを書く
@@ -215,8 +260,10 @@ graph LR
 interface SpectrogramData {
   timeFrames: number;
   freqBins: number;
+  frequencyScale: 'log' | 'linear';
+  minFrequencyHz: number;
   maxFrequencyHz: number;
-  frameDurationMs: number;
+  frameDurationMs: number; // 10
   dbFloor: number;
   /** freqBins行×timeFrames列、行0=最高周波数。0〜255。 */
   values: Uint8Array;
@@ -278,7 +325,7 @@ class AnalysisController {
 
 ### 4. `services/spectrogramColormap.ts`(純粋関数)
 
-`values(Uint8Array) → RGBA(Uint8Array)`。256エントリのルックアップテーブル(知覚的に均一な viridis 系、色覚多様性に配慮)で変換する。12.8万ピクセルで数ms程度の処理。
+`values(Uint8Array) → RGBA(Uint8Array)`。256エントリのルックアップテーブルで変換する。既定の配色は **turbo**(参考画像の虹色系に近く、jetより明るさの変化が滑らかで偽の境界が出にくい)。約77万ピクセル(60秒)で Node.js 約7ms。タイル(下記)単位で変換する。
 
 ### 5. `services/formantPath.ts`(純粋関数、Phase 2)
 
@@ -288,8 +335,16 @@ class AnalysisController {
 
 **責務**: スペクトログラム(+フォルマント線)+ 周波数目盛り + 再生位置バーの描画、タップ/ドラッグによるシーク。`status` に応じてローディング・エラー(再試行ボタン)表示
 
+**表示窓(参考画像を踏まえた仕様)**:
+- 音声全体ではなく**表示窓**(既定3秒。1秒/3秒/10秒/全体を切替)の範囲を描画する。1単語(約0.5秒)が表示幅の約1/6になり、フォルマントの動きを読み取れる
+- 再生中は表示窓を再生位置に追従させる(再生位置バーを表示窓の左から1/3の位置に固定し、スペクトログラムが右から左へ流れる。音声の先頭・末尾では表示窓を端で止め、バーが動く)
+- タップ・ドラッグは表示窓内の時刻にシークする(波形表示と同じ操作感)。一時停止中の横スクロールでの閲覧は、使用感を見て Phase 2 以降で検討
+- 周波数目盛り: `log` は 250/500/1k/2k/4k/8k、`linear` は 1k〜5k
+
 **実装の要点**:
-- `@shopify/react-native-skia` の `Canvas` + `Image`(`Skia.Image.MakeImage` で RGBA から画像を生成、`useMemo` で解析結果が変わった時のみ再生成)。**1セル = 1 Rect の描画はしない**(12.8万個の要素になるため)
+- `@shopify/react-native-skia` の `Canvas` + `Image`(`Skia.Image.MakeImage` で RGBA から画像を生成、`useMemo` で解析結果が変わった時のみ再生成)。**1セル = 1 Rect の描画はしない**(60秒で約77万要素になるため)
+- 60秒で6,000列を超える画像は端末のGPUテクスチャ上限(機種により4096px程度)を超えうるため、**1024列ごとのタイルに分割**し、表示窓に入るタイルのみ描画する
+- 表示窓のスクロールは、画像を再生成せず描画位置(座標変換)だけを変える
 - 再生位置バーは100ms間隔で更新されるため、画像部分とは分けて再描画コストを最小化する(`WaveformView` の `memo` と同じ考え方)
 - シーク処理は `WaveformView` と共通化する(座標 → `positionMs` 変換を `hooks/useSeekResponder.ts` に切り出す)
 
@@ -299,7 +354,7 @@ class AnalysisController {
 
 ### 8. `components/FormantReadout.tsx`(Phase 2)
 
-現在の再生位置の F1/F2/F3 を「F1 520Hz / F2 1850Hz / F3 2600Hz」形式で表示(スペクトログラムエリア内の右上に半透明で重ねる)。`null` の場合は「—」。
+現在の再生位置の F1/F2/F3 を、表示窓の右端で各フォルマント線の高さに合わせたラベル(「F1 520Hz」「F2 1850Hz」「F3 2600Hz」)として表示する(参考画像の右側ラベルに相当)。値が `null` の場合はそのラベルを非表示にする。フォルマント線は白・黒縁(turbo は全色相を使うため、色ではなく明度差とラベルで区別する)。スペクトログラム表示時の再生位置バーは白(turboの赤と区別するため)
 
 ### 9. `screens/MainScreen.tsx`(変更)
 
@@ -315,11 +370,11 @@ class AnalysisController {
 1. ユーザーが練習音声ペインで「スペクトログラム」をタップ
 2. MainScreen: 同意済みか確認(未同意なら確認ダイアログ。拒否なら「波形」に戻す)
 3. AnalysisController.analyze('practice', fileUri) → status: loading(SpectrogramViewにスピナー)
-4. AnalysisApiClient: POST /api/v1/analysis(multipart、maxTimeFrames=表示幅の物理ピクセル数)
+4. AnalysisApiClient: POST /api/v1/analysis(multipart、frequencyScale=log)
 5. Backend: デコード → STFT → (フォルマント) → JSON
 6. AnalysisApiClient: base64 → Uint8Array、形状検証 → AudioAnalysis
 7. AnalysisController: キャッシュに保存 → status: ready
-8. SpectrogramView: カラーマップ → Skia Image を描画。再生位置バー・シークは波形表示と同様に動作
+8. SpectrogramView: カラーマップ → タイル分割した Skia Image を、再生位置周辺の表示窓(既定3秒)で描画。再生位置バー・シークは波形表示と同様に動作
 ```
 
 ### 録音してすぐ比較する(スペクトログラム表示中)
@@ -352,7 +407,7 @@ class AnalysisController {
 
 ### バックエンド(pytest、カバレッジ80%以上)
 - `audio_decoder`: テスト時に合成したWAV/M4A(PyAVでエンコード)をデコードし、16kHzモノラルになること、破損バイト列で `UnsupportedAudioError`、長さ上限
-- `spectrogram_service`: 1kHz正弦波で 1kHz付近の行が最大になること、形状(`freqBins × timeFrames`)、`maxTimeFrames` による最大値プーリング、無音で全0
+- `spectrogram_service`: 1kHz正弦波で 1kHz付近の行が最大になること(`log` / `linear` の両方)、形状(`freqBins × timeFrames`、`timeFrames ≈ 音声長 / 10ms`)、無音で全0
 - `formant_service`: 既知のフォルマント(例: F1=700Hz, F2=1200Hz)で合成した母音で、推定値が ±10% 以内。無音区間が `None`
 - `analysis_router`: `httpx.AsyncClient` + `ASGITransport` で、正常系・401・413・415・422・400
 - 音声のテストフィクスチャはバイナリをコミットせず、`conftest.py` で合成する
@@ -480,8 +535,8 @@ docs/operations/deploy-cloud-run.md                # 新規(Cloud Run デプロ�
 ## パフォーマンス考慮事項
 
 - サーバー: 解析はCPUバウンドのためスレッドプールで実行。Cloud Run は `cpu=1, memory=1Gi, concurrency=2, timeout=60s, max-instances=2, region=asia-northeast1`(個人利用の想定。コールドスタート対策は下記)
-- **コールドスタート対策**: 既定は `min-instances=0`(アイドル時無課金)とし、アプリ起動時・同意済みなら `/healthz` でウォームアップする。それでも待ちが気になる場合は `min-instances=1` を検討する(レビュー論点4)
-- 転送量: スペクトログラムは表示幅(最大2000列)× 128行の uint8 に間引いてから返す(60秒でも約150KB)。生のSTFT(60秒で約6000×257 float)は返さない
+- **コールドスタート対策(レビュー論点4で決定)**: `min-instances=0`(都度起動、常時課金なし)。起動待ち(約3〜5秒)は許容し、アプリ起動時・同意済みなら `/healthz` でウォームアップして体感を軽減する
+- 転送量: スペクトログラムは 128行 × 10ms間隔の uint8(60秒で約650〜720KB、gzip後)。生のSTFT(60秒で約6,000×257 のfloat32、約6MB)は返さない。転送量が問題になった場合は、JSON + base64 をやめてバイナリ応答にする(60秒で約450〜640KB)
 - 端末: 解析はスペクトログラム表示が選ばれた時のみ実行(遅延実行)し、結果はメモリにキャッシュ。Skia Image は解析結果が変わった時のみ生成し、再生位置バーの更新では再生成しない
 - 録音停止 → 自動再生の300ms要件に影響させないため、解析開始は自動再生開始の後
 
@@ -494,6 +549,18 @@ docs/operations/deploy-cloud-run.md                # 新規(Cloud Run デプロ�
 
 ## レビュー論点(ユーザー判断が必要な事項)
 
+### 回答済み(2026-09-26)
+
+| # | 論点 | 決定 |
+|---|------|------|
+| 1 | プライバシー方針 | **推奨どおり**: スペクトログラム表示時のみ・初回同意・サーバー保存なし |
+| 2 | API保護方式 | **推奨どおり**: 静的APIキー + max-instances 制限(後日見直す可能性あり) |
+| 3 | 音声長の上限 | **120秒** |
+| 4 | コールドスタート対策 | **min-instances=0(都度起動)**。常時課金は避け、起動待ちは許容する |
+| 5 | 描画ライブラリ | 判断を一任 → **Skia**(上記「描画方式の決定」) |
+
+### 当初の論点一覧(記録)
+
 | # | 論点 | 推奨 | 他の選択肢 |
 |---|------|------|-----------|
 | 1 | プライバシー方針: 音声をサーバーへ送信してよいか | スペクトログラム表示時のみ・初回同意・サーバー保存なし | (送信不可なら本機能は実現困難。代替案C参照) |
@@ -503,3 +570,11 @@ docs/operations/deploy-cloud-run.md                # 新規(Cloud Run デプロ�
 | 5 | 描画ライブラリ | Skia(代替案A) | サーバーPNG + react-native-svg(代替案B、ネイティブ依存を増やさない) |
 | 6 | フォルマント推定の上限周波数 | 5500Hz 固定(Phase 2 で精度を見て判断) | 男性/女性の設定を追加(5000/5500Hz) |
 | 7 | 単語練習アプリへの分離 | **不要**(パフォーマンス上の制約なし) | — |
+
+### 追加の確認事項(参考画像を踏まえた変更、未回答)
+
+| # | 内容 | 提案 |
+|---|------|------|
+| 8 | 表示窓 | 既定3秒(1秒/3秒/10秒/全体を切替)、再生位置に追従 |
+| 9 | 周波数軸 | 既定は対数軸 100Hz〜8kHz。Phase 2で線形 0〜5kHz への切替を追加 |
+| 10 | 配色 | turbo(参考画像の虹色系に近い改良版) |
