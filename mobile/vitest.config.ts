@@ -10,6 +10,9 @@ export default defineConfig({
       'react-native-svg': fileURLToPath(
         new URL('./src/test/mocks/react-native-svg.ts', import.meta.url)
       ),
+      '@shopify/react-native-skia': fileURLToPath(
+        new URL('./src/test/mocks/react-native-skia.ts', import.meta.url)
+      ),
       'react-native-safe-area-context': fileURLToPath(
         new URL(
           './src/test/mocks/react-native-safe-area-context.ts',
@@ -37,6 +40,7 @@ export default defineConfig({
         // 持たない配線コードとしてカバレッジ対象から除外する。
         'src/controllers/ExpoAudioEngine.ts',
         'src/services/ExpoAudioDecoder.ts',
+        'src/services/ExpoSettingsFile.ts',
       ],
       thresholds: {
         branches: 80,

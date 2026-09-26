@@ -1,5 +1,11 @@
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { WaveformView } from './WaveformView';
+import { DisplayModeToggle } from './DisplayModeToggle';
+import {
+  SpectrogramView,
+  SPECTROGRAM_POSITION_COLOR,
+  type PaneSpectrogramProps,
+} from './SpectrogramView';
 import { TransportControls } from './TransportControls';
 import { PlaybackRateControls } from './PlaybackRateControls';
 import type { WaveformData } from '../types/WaveformData';
@@ -18,6 +24,8 @@ export interface PracticePaneProps {
   onChangeRate: (rate: PlaybackRate) => void;
   /** 練習音声ファイルの選択ボタン押下時のハンドラ。 */
   onSelectFile: () => void;
+  /** 音響分析機能(未指定の場合は波形のみを表示し、切替ボタンも出さない)。 */
+  spectrogram?: PaneSpectrogramProps;
 }
 
 /** プライマリカラー(青系、練習用音声の波形。`functional-design.md`「カラーコーディング」参照)。 */
@@ -34,23 +42,55 @@ const POSITION_COLOR = '#e53935';
  * = 1:1、操作パネル内は 再生系ボタン:再生速度:ファイル選択 = 3:4:4。
  */
 export function PracticePane(props: PracticePaneProps) {
+  const { spectrogram } = props;
+  const showSpectrogram = spectrogram?.displayMode === 'spectrogram';
   return (
     <View testID="practice-pane" style={styles.container}>
       <View style={styles.header}>
         <View style={styles.headerDot} />
         <Text style={styles.headerText}>練習音声</Text>
+        {spectrogram && (
+          <DisplayModeToggle
+            idPrefix="practice-"
+            mode={spectrogram.displayMode}
+            onChangeMode={spectrogram.onChangeDisplayMode}
+            windowSeconds={
+              spectrogram.renderMode === 'follow'
+                ? spectrogram.windowSeconds
+                : undefined
+            }
+            onChangeWindow={spectrogram.onChangeWindow}
+          />
+        )}
       </View>
-      <View style={styles.waveformArea}>
-        <WaveformView
-          testID="practice-waveform"
-          waveform={props.waveform}
-          positionMs={props.positionMs}
-          durationMs={props.durationMs}
-          color={PRACTICE_COLOR}
-          positionColor={POSITION_COLOR}
-          hasContent={props.durationMs > 0}
-          onSeek={props.onSeek}
-        />
+      <View
+        style={[styles.waveformArea, showSpectrogram && styles.spectrogramArea]}
+      >
+        {showSpectrogram ? (
+          <SpectrogramView
+            testID="practice-spectrogram"
+            state={spectrogram.state}
+            positionMs={props.positionMs}
+            durationMs={props.durationMs}
+            windowSeconds={spectrogram.windowSeconds}
+            renderMode={spectrogram.renderMode}
+            positionColor={SPECTROGRAM_POSITION_COLOR}
+            hasContent={props.durationMs > 0}
+            onSeek={props.onSeek}
+            onRetry={spectrogram.onRetry}
+          />
+        ) : (
+          <WaveformView
+            testID="practice-waveform"
+            waveform={props.waveform}
+            positionMs={props.positionMs}
+            durationMs={props.durationMs}
+            color={PRACTICE_COLOR}
+            positionColor={POSITION_COLOR}
+            hasContent={props.durationMs > 0}
+            onSeek={props.onSeek}
+          />
+        )}
       </View>
       <View style={styles.controlsArea}>
         <View style={styles.transportWrapper}>
@@ -120,6 +160,12 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     padding: 8,
     marginBottom: 10,
+  },
+  // スペクトログラム表示時は内側の余白をなくし、画像を端まで描画する
+  // (`functional-design.md`「表示エリアを狭めないためのルール」)
+  spectrogramArea: {
+    padding: 0,
+    overflow: 'hidden',
   },
   controlsArea: {
     flex: 1,

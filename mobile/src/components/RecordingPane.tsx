@@ -1,5 +1,11 @@
 import { View, Text, StyleSheet } from 'react-native';
 import { WaveformView } from './WaveformView';
+import { DisplayModeToggle } from './DisplayModeToggle';
+import {
+  SpectrogramView,
+  SPECTROGRAM_POSITION_COLOR,
+  type PaneSpectrogramProps,
+} from './SpectrogramView';
 import { RecordButton } from './RecordButton';
 import { TransportControls } from './TransportControls';
 import type { WaveformData } from '../types/WaveformData';
@@ -16,6 +22,8 @@ export interface RecordingPaneProps {
   onPlayPause: () => void;
   onSeekBack: () => void;
   onSeekForward: () => void;
+  /** 音響分析機能(未指定の場合は波形のみを表示し、切替ボタンも出さない)。 */
+  spectrogram?: PaneSpectrogramProps;
 }
 
 /** アクセントカラー(オレンジ系、録音音声の波形。`functional-design.md`「カラーコーディング」参照)。 */
@@ -48,23 +56,57 @@ export function RecordingPane({
   onPlayPause,
   onSeekBack,
   onSeekForward,
+  spectrogram,
 }: RecordingPaneProps) {
+  const showSpectrogram = spectrogram?.displayMode === 'spectrogram';
   return (
     <View testID="recording-pane" style={styles.container}>
       <View style={styles.header}>
         <View style={styles.headerDot} />
         <Text style={styles.headerText}>録音音声</Text>
+        {spectrogram && (
+          <DisplayModeToggle
+            idPrefix="recording-"
+            mode={spectrogram.displayMode}
+            onChangeMode={spectrogram.onChangeDisplayMode}
+            windowSeconds={
+              spectrogram.renderMode === 'follow'
+                ? spectrogram.windowSeconds
+                : undefined
+            }
+            onChangeWindow={spectrogram.onChangeWindow}
+          />
+        )}
       </View>
-      <View style={styles.waveformArea}>
-        <WaveformView
-          testID="recording-waveform"
-          waveform={waveform}
-          positionMs={positionMs}
-          durationMs={durationMs}
-          color={RECORDING_COLOR}
-          positionColor={POSITION_COLOR}
-          hasContent={durationMs > 0}
-        />
+      <View
+        style={[styles.waveformArea, showSpectrogram && styles.spectrogramArea]}
+      >
+        {showSpectrogram ? (
+          <SpectrogramView
+            testID="recording-spectrogram"
+            state={spectrogram.state}
+            positionMs={positionMs}
+            durationMs={durationMs}
+            windowSeconds={spectrogram.windowSeconds}
+            renderMode={spectrogram.renderMode}
+            positionColor={SPECTROGRAM_POSITION_COLOR}
+            hasContent={durationMs > 0}
+            idleMessage={
+              status === 'recording' ? '録音停止後に表示します' : undefined
+            }
+            onRetry={spectrogram.onRetry}
+          />
+        ) : (
+          <WaveformView
+            testID="recording-waveform"
+            waveform={waveform}
+            positionMs={positionMs}
+            durationMs={durationMs}
+            color={RECORDING_COLOR}
+            positionColor={POSITION_COLOR}
+            hasContent={durationMs > 0}
+          />
+        )}
       </View>
       <View style={styles.controlsArea}>
         <View style={styles.recordRow}>
@@ -126,6 +168,12 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     padding: 8,
     marginBottom: 10,
+  },
+  // スペクトログラム表示時は内側の余白をなくし、画像を端まで描画する
+  // (`functional-design.md`「表示エリアを狭めないためのルール」)
+  spectrogramArea: {
+    padding: 0,
+    overflow: 'hidden',
   },
   controlsArea: {
     flex: 1,

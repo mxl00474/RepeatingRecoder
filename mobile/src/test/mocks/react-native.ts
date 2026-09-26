@@ -29,6 +29,26 @@ export const ActivityIndicator = makeHostComponent('ActivityIndicator');
 export const StyleSheet = {
   create: <T extends Record<string, unknown>>(styles: T): T => styles,
   flatten: (style: unknown) => style,
+  absoluteFill: {
+    position: 'absolute' as const,
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+  },
+};
+
+export const PixelRatio = {
+  get: () => 1,
+};
+
+export const Dimensions = {
+  get: (_dim: 'window' | 'screen') => ({
+    width: 400,
+    height: 800,
+    scale: 1,
+    fontScale: 1,
+  }),
 };
 
 export const Alert = {
@@ -42,7 +62,7 @@ export const Linking = {
 
 export const Platform = {
   OS: 'ios' as const,
-  select: <T,>(spec: { ios?: T; android?: T; default?: T }): T | undefined =>
+  select: <T>(spec: { ios?: T; android?: T; default?: T }): T | undefined =>
     spec.ios ?? spec.default,
 };
 
