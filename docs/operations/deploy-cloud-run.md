@@ -176,14 +176,15 @@ curl -sS -o /tmp/result.json -w "HTTP %{http_code} %{time_total}s\n" \
 | `EXPO_PUBLIC_ANALYSIS_API_KEY` | 手順3のAPIキー |
 
 - **ローカル開発・feature ブランチの dev client**(`android-dev-client-build.yml`): JSはローカルの Metro から配信されるため、`mobile/.env.local` に記載する(`.gitignore` 済み。コミットしない)。`.env.local` を変更したら Metro を再起動する
-- **develop の release ビルド**(`android-cloud-build.yml`): JSをバンドルに埋め込むため、GitHub に以下を設定する。未設定の場合もビルドは成功し、音響分析機能のUIが非表示になる
+- **develop の release ビルド**(`android-cloud-build.yml`): JSをバンドルに埋め込むため、以下を設定する。未設定の場合もビルドは成功し、音響分析機能のUIが非表示になる
+  - GitHub Variable `ANALYSIS_API_URL` に Cloud Run のURLを設定する(ワークフローが置換変数 `_ANALYSIS_API_URL` として `cloudbuild/android/cloudbuild.yaml` に渡す)
+  - APIキーは、ビルド中に Secret Manager(手順3の `analysis-api-key`)から直接取得する。置換変数で渡すとビルド設定・ログに平文で残るため、GitHub Secret には登録しない。Cloud Build 実行SAに読み取り権限を付与する:
 
-| 種別 | 名前 | 値 |
-|------|------|----|
-| Variable | `ANALYSIS_API_URL` | Cloud Run のURL |
-| Secret | `ANALYSIS_API_KEY` | 手順3のAPIキー |
-
-ワークフローはこれらを Cloud Build の置換変数(`_ANALYSIS_API_URL` / `_ANALYSIS_API_KEY`)として `cloudbuild/android/cloudbuild.yaml` に渡し、Gradle のビルドステップで `EXPO_PUBLIC_` 環境変数に設定する。
+```bash
+gcloud secrets add-iam-policy-binding analysis-api-key \
+  --member="serviceAccount:cloud-build-android@${PROJECT_ID}.iam.gserviceaccount.com" \
+  --role="roles/secretmanager.secretAccessor"
+```
 
 > ⚠️ `EXPO_PUBLIC_` 付きの環境変数はアプリのJSバンドルにそのまま埋め込まれるため、APKから抽出可能。APIキーは不正利用の完全な防止にはならず、最大インスタンス数で費用の上限を固定している(`docs/design/architecture.md`「音響分析機能のデータ送信」)。
 
@@ -226,6 +227,7 @@ gcloud run services update repeating-recorder-analysis --region="$REGION" \
 | デプロイで `Secret ... not found` / 起動時に `ANALYSIS_API_KEY` の検証エラー | 手順3のSecret作成、手順4の `secretAccessor` 付与を確認する |
 | `gcloud builds submit` が `storage.objects.get` で失敗 | `deploy-android.md` 手順2・4のソース転送用バケットの権限を確認する |
 | イメージの push で `artifactregistry.repositories.uploadArtifacts` 拒否 | 手順2の `roles/artifactregistry.writer` 付与を確認する |
+| develop のAPKで切替ボタンが表示されない | `vars.ANALYSIS_API_URL` が未設定、または Cloud Build のログに `analysis-api-key is not available` が出ている(上記 `secretAccessor` の付与を確認) |
 | アプリで「解析サーバーに接続できませんでした」 | URL(`EXPO_PUBLIC_ANALYSIS_API_URL`)の誤り、またはコールドスタート中のタイムアウト(30秒)。`/healthz` を確認する |
 | 401 `UNAUTHORIZED` | アプリに埋め込んだキーと Secret Manager の最新バージョンが一致していない |
 

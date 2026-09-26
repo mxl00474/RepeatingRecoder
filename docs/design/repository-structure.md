@@ -66,6 +66,8 @@ mobile/src/
 │   ├── RecordButton.tsx
 │   ├── RecordButton.test.tsx
 │   ├── SpectrogramView.tsx             # 音響分析機能
+│   ├── SpectrogramTiles.tsx            # 音響分析機能(タイル画像の生成・描画)
+│   ├── SpectrogramOverlays.tsx         # 音響分析機能(周波数目盛り・解析状態の表示)
 │   ├── DisplayModeToggle.tsx           # 音響分析機能
 │   └── FormantReadout.tsx              # 音響分析機能 Phase 2
 ├── controllers/
@@ -112,6 +114,7 @@ mobile/src/
 
 **配置ファイル**:
 - `MainScreen.tsx`: `components/PracticePane` と `components/RecordingPane` を上下に配置し、`controllers/` の呼び出しと両ペイン間の調停(録音開始時の練習音声自動一時停止など)を行うルートコンポーネント
+- `useAnalysisDisplay.ts`(音響分析機能): `MainScreen` 専用のフック。表示設定の復元・保存、送信同意の確認、スペクトログラム表示中のペインの解析を担う。`controllers/`(`AnalysisController`)を扱うため、汎用フックの `hooks/` ではなく画面と同じ `screens/` に置く
 
 **命名規則**:
 - PascalCase + `Screen` 接尾辞(例: `MainScreen.tsx`)
@@ -119,12 +122,15 @@ mobile/src/
 **依存関係**:
 - 依存可能: `components/`, `controllers/`, `types/`
 - 依存禁止: `services/` を直接呼び出さない(`services/` は `controllers/` 経由でのみ利用する)
+- 例外: 表示設定の保存(`AppSettingsStore`)は、`App.tsx` から注入されたインスタンスを `useAnalysisDisplay` から呼ぶ(設定ファイルの読み書きのみで、状態遷移を持つコントローラーにする利点が小さいため)
 
 **例**:
 ```
 screens/
 ├── MainScreen.tsx
-└── MainScreen.test.tsx
+├── MainScreen.integration.test.tsx
+├── MainScreen.analysis.integration.test.tsx
+└── useAnalysisDisplay.ts
 ```
 
 ### components/
@@ -138,7 +144,7 @@ screens/
 - `TransportControls.tsx`: 戻る/再生・一時停止/進むボタン群(練習音声・録音音声で共通利用)
 - `PlaybackRateControls.tsx`: 「再生速度」ラベル付きの再生速度選択ボタン群(練習音声用)
 - `RecordButton.tsx`: 録音開始/停止ボタン
-- `SpectrogramView.tsx`(音響分析機能): スペクトログラム画像・周波数目盛り・フォルマント線・再生位置バーを Skia で描画するプレゼンテーショナルコンポーネント。ローディング・エラー(再試行)表示を含む
+- `SpectrogramView.tsx`(音響分析機能): スペクトログラム画像・周波数目盛り・フォルマント線・再生位置バーを Skia で描画するプレゼンテーショナルコンポーネント。ローディング・エラー(再試行)表示を含む。ファイルが大きくなりすぎないよう、タイル画像の生成・描画を `SpectrogramTiles.tsx`、画像に重ねる周波数目盛り・解析状態の表示を `SpectrogramOverlays.tsx` に分けている
 - `DisplayModeToggle.tsx`(音響分析機能): 「波形 / スペクトログラム」(Phase 2で「フォルマント」ON/OFF)の切替
 - `FormantReadout.tsx`(音響分析機能 Phase 2): 現在位置の F1/F2/F3 の数値表示
 
@@ -148,6 +154,7 @@ screens/
 **依存関係**:
 - 依存可能: `types/`。`PracticePane`/`RecordingPane`は同じ`components/`内の`WaveformView`/`TransportControls`/`PlaybackRateControls`/`RecordButton`に依存してよい(コンポーネントの合成)
 - 依存禁止: `controllers/`, `services/`(コンポーネントはpropsで受け取ったデータ・コールバックのみを扱い、ロジックを持たない)
+- 例外: 状態・I/Oを持たない描画用の純粋関数(`services/spectrogramColormap.ts`・`services/spectrogramGeometry.ts` 等、camelCase のユーティリティ)には依存してよい。ネットワーク・ファイル・ネイティブモジュールを扱う `services/`(`AnalysisApiClient`・`AppSettingsStore`・`WaveformService` 等)には依存しない
 
 **例**:
 ```
@@ -394,7 +401,7 @@ types/ (全レイヤーから参照可能。他レイヤーへは依存しない
 - `types/` → 他のいずれのレイヤーへの依存(❌)
 - `services/` → `controllers/` または `screens/`/`components/`(❌)
 - `controllers/` → `screens/` または `components/`(❌、Reactコンポーネントに依存しない)
-- `components/` → `controllers/` または `services/`(❌、propsとコールバックのみで動作する)
+- `components/` → `controllers/` または `services/`(❌、propsとコールバックのみで動作する。描画用の純粋関数のみ例外。「components/」節参照)
 
 ### 循環依存の禁止
 

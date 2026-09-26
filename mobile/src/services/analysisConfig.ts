@@ -31,6 +31,10 @@ export function readAnalysisApiConfig(env: {
  * 表示方式に応じた解析リクエストの指定を作る。
  *
  * @param displayWidthPx `fit` 方式で使う表示幅(物理ピクセル)
+ *
+ * TODO(fit 方式へ切り戻す場合): 現状はアプリ起動時の画面幅で固定される
+ * (App.tsx)。画面回転・折りたたみ端末に追従させるには、SpectrogramView の
+ * 実測幅(onLayout)から解析リクエスト時に maxTimeFrames を計算するよう見直す。
  */
 export function analyzeOptionsFor(
   renderMode: SpectrogramRenderMode,

@@ -48,7 +48,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def reject_oversized_body(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
-        # multipart のパース(ファイル全体の受信)前に、宣言サイズで上限超過を弾く
+        # multipart のパース(ファイル全体の受信)前に、宣言サイズで上限超過を弾く。
+        # Content-Length は偽装・省略(chunked 転送)されうるため、実際に読み込んだ
+        # サイズの確認は analysis_router._read_limited でも行う(二段階のチェック)
         declared = request.headers.get("content-length")
         limit = resolved.max_upload_bytes + MULTIPART_OVERHEAD_BYTES
         if declared is not None and declared.isdigit() and int(declared) > limit:

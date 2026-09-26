@@ -107,6 +107,13 @@ Issue本文の指示により、**フェーズ0(調査・ドキュメント作�
 
 ## フェーズ4: Phase 1 の振り返り
 
+- [x] implementation-validator による検証(重大な問題なし・スペックとの相違なし、総合4.6/5)
+- [x] 検証の指摘への対応
+  - [x] Android release ビルドのAPIキーを Cloud Build の置換変数ではなく Secret Manager からビルド中に取得する(ビルドログへの平文露出を防ぐ)
+  - [x] 300行超のファイルを分割(`MainScreen` → `screens/useAnalysisDisplay.ts`、`SpectrogramView` → `SpectrogramTiles.tsx` / `SpectrogramOverlays.tsx`)
+  - [x] fit 方式の画面幅固定を切り戻し時のTODOとして記録、サイズ上限の二段階チェックの意図をコメントで明記
+- [x] `docs/design/` の記載と実装の差分を反映(バージョン・エラーコード・追加ファイル・依存ルールの例外)
+- [x] Phase 1(実装分)の振り返りを記載
 - [ ] 実機での待ち時間・使用感を記録し、Phase 2 に進むかをユーザーに確認
 
 ## フェーズ5: バックエンド Phase 2(フォルマント)
@@ -154,3 +161,30 @@ Issue本文の指示により、**フェーズ0(調査・ドキュメント作�
 **次回への改善提案**:
 - フェーズ1の最初に、Android実機の録音ファイルでのデコード確認を行う(端末側で過去に失敗した経緯があるため)
 - Cloud Run 実環境での計測値で `design.md` の見積もりを更新する
+
+### Phase 1(実装)完了時点の記録
+
+**実装完了日**: 2026-09-26
+**対応Issue**: #11 スペクトログラムとフォルマントの表示(Phase 1: スペクトログラム表示)
+
+**実装内容**:
+- バックエンド: FastAPI の解析API(`POST /api/v1/analysis`、`GET /healthz`)。PyAV で16kHzモノラルにデコードし、librosa の STFT から128行(既定は対数軸 100Hz〜8kHz)× 10ms間隔の uint8 スペクトログラムを返す。`maxTimeFrames` 指定時は当初設計の間引き方式。APIキー認証・サイズ/長さ上限・エラーコード。pytest 49件、カバレッジ99%
+- デプロイ: Dockerfile(DBなし構成)、Cloud Build 設定、`backend-deploy.yml`、手順書 `docs/operations/deploy-cloud-run.md`。develop の Android release ビルドは Secret Manager から API キーを取得
+- モバイル: 既存の波形表示を残し、ペインごとに「波形/スペクトログラム」を切替。turbo 配色・1024列タイルの Skia 描画、表示窓(既定3秒)の追従スクロールとシーク、送信同意、表示設定の保存・復元、解析失敗時の再試行。`SPECTROGRAM_RENDER_MODE` で間引き方式に切り戻し可能。Vitest 208件、カバレッジ99.87%
+
+**計画と実績の差分**:
+- ライブラリは Python 3.12 で解決した結果、調査時(3.11)より新しい版(librosa 1.0.0、numpy 2.5.3 等)になった。使用APIに変更はなかった
+- サンドボックスに Docker デーモンがなく、イメージのビルド確認は初回の Cloud Build に持ち越した(代わりに `uvicorn main:app` をローカル起動し、60秒のM4Aで0.41〜0.61秒・応答723KBを確認)
+- 実機・GCP実環境が必要なタスク(Android録音ファイルのデコード確認、Cloud Run での計測、dev client の再ビルドと実機確認、切り戻し判断)は未実施。ユーザー環境で実施する
+- 当初、Android ビルドへのAPIキーを置換変数で渡していたが、検証でビルドログへの平文露出を指摘され、Secret Manager からの取得に変更した(Secret 未作成でもビルドは失敗しない)
+- 同じ練習音声を読み込み直すと解析されないバグを実装中に見つけ、読み込みごとに version を進める方式で修正した
+
+**学んだこと**:
+- React Native の型定義には `atob` がなく、大きな base64 はルックアップテーブルで直接 `Uint8Array` にデコードするのが確実
+- Cloud Build の置換変数はビルド設定・ログに平文で残るため、秘密情報は Secret Manager から取得する
+- 表示設定の保存値と「実際に表示するモード」(同意なし・API未設定なら波形)を分けて扱うと、起動時のルールをテストしやすい
+
+**次回への改善提案**:
+- Phase 2(フォルマント)着手前に、実機で追従スクロールの滑らかさとメモリを確認し、切り戻しの要否を判断する
+- `react-test-renderer` は React で非推奨になっており、テスト実行時に大量の警告が出る。別Issueで React Native Testing Library 等への移行を検討する
+

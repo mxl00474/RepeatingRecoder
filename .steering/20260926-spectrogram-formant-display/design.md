@@ -352,6 +352,8 @@ class AnalysisController {
 - 再生位置バーは100ms間隔で更新されるため、画像部分とは分けて再描画コストを最小化する(`WaveformView` の `memo` と同じ考え方)
 - シーク処理は `WaveformView` と共通化する(座標 → `positionMs` 変換を `hooks/useSeekResponder.ts` に切り出す)
 
+**fit 方式の制約(切り戻し時のTODO)**: 現状の実装では、`fit` 方式の `maxTimeFrames` はアプリ起動時の画面幅(`Dimensions` × `PixelRatio`)で固定される。切り戻す場合は、画面回転・折りたたみ端末に追従するよう `SpectrogramView` の実測幅から計算する形に見直す(`services/analysisConfig.ts` の TODO)。
+
 **表示方式の切り戻し**: 実機でパフォーマンス等の問題があれば、当初設計の間引き方式(`maxTimeFrames` = 表示幅、表示窓「全体」固定)に定数 `SPECTROGRAM_RENDER_MODE`(`'follow' | 'fit'`)1箇所で戻せるようにする。判断基準・中間案(20〜30ms間隔)は `docs/design/functional-design.md`「表示方式の切り戻し」
 
 **表示エリアを狭めないためのレイアウト**: 切替ボタン・表示窓の長さはヘッダー行に置き、周波数目盛り・フォルマントラベルは画像に重ねて表示する。スペクトログラム表示時は表示エリアの内側余白をなくす(`docs/design/functional-design.md`「スペクトログラム表示時のレイアウト」)

@@ -23,9 +23,9 @@ options:
 substitutions:
   _CACHE_BUCKET: repeatingrecorder-build-android-cache
   _ARTIFACT_BUCKET: repeatingrecorder-build-android-artifacts
-  # 音響分析APIの接続先。未設定(空)でもビルドは成功し、音響分析機能のUIが非表示になる
+  # 音響分析APIの接続先(キーは Secret Manager から取得)。未設定(空)でもビルドは成功し、
+  # 音響分析機能のUIが非表示になる
   _ANALYSIS_API_URL: ''
-  _ANALYSIS_API_KEY: ''
   # _BUILDER_IMAGE は呼び出し側(GitHub Actions)から必ず渡すこと
 
 steps:
@@ -60,20 +60,36 @@ steps:
       - -c
       - npx expo prebuild --platform android --clean
 
+  # 音響分析API(Issue #11)のAPIキーを Secret Manager から取得する。
+  # 置換変数で渡すとビルド設定・ログに平文で残るため、ビルド中にファイルへ取り出す
+  # (値は出力しない)。取得できない場合(Secretが未作成・権限なし)もビルドは続行し、
+  # アプリ側で音響分析機能のUIが非表示になる(docs/operations/deploy-cloud-run.md 参照)。
+  - id: fetch-analysis-api-key
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        gcloud secrets versions access latest --secret=analysis-api-key \
+          --project=$PROJECT_ID > /workspace/.analysis-api-key 2>/dev/null \
+          || { rm -f /workspace/.analysis-api-key; echo "analysis-api-key is not available; spectrogram UI will be hidden"; }
+
   - id: build
     name: ${_BUILDER_IMAGE}
     dir: mobile/android
     entrypoint: bash
     env:
       - GRADLE_USER_HOME=/workspace/.gradle-cache
-      # 音響分析API(Issue #11)。release ビルドは Gradle 内で JS をバンドルするため、
-      # ここで渡した EXPO_PUBLIC_ 変数がバンドルに埋め込まれる。空の場合はアプリ側で
-      # 音響分析機能のUIが非表示になる(docs/operations/deploy-cloud-run.md 参照)
+      # release ビルドは Gradle 内で JS をバンドルするため、ここで設定した
+      # EXPO_PUBLIC_ 変数がバンドルに埋め込まれる。空の場合はアプリ側で
+      # 音響分析機能のUIが非表示になる
       - EXPO_PUBLIC_ANALYSIS_API_URL=${_ANALYSIS_API_URL}
-      - EXPO_PUBLIC_ANALYSIS_API_KEY=${_ANALYSIS_API_KEY}
     args:
       - -c
-      - ./gradlew assembleRelease
+      - |
+        export EXPO_PUBLIC_ANALYSIS_API_KEY="$$(cat /workspace/.analysis-api-key 2>/dev/null)"
+        rm -f /workspace/.analysis-api-key
+        ./gradlew assembleRelease
 
   # 更新後のキャッシュをGCSへ保存(ここまで到達 = ビルド成功)
   - id: save-cache

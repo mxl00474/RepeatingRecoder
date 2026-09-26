@@ -47,7 +47,7 @@ jobs:
             --region="${{ vars.GCP_REGION }}" \
             --service-account="${{ vars.CLOUDBUILD_SERVICE_ACCOUNT }}" \
             --gcs-source-staging-dir="gs://${{ vars.CLOUDBUILD_STAGING_BUCKET }}/source" \
-            --substitutions="_BUILDER_IMAGE=${{ vars.CLOUDBUILD_BUILDER_IMAGE }},_CACHE_BUCKET=${{ vars.CLOUDBUILD_CACHE_BUCKET }},_ARTIFACT_BUCKET=${{ vars.CLOUDBUILD_ARTIFACT_BUCKET }},_ANALYSIS_API_URL=${{ vars.ANALYSIS_API_URL }},_ANALYSIS_API_KEY=${{ secrets.ANALYSIS_API_KEY }}" \
+            --substitutions="_BUILDER_IMAGE=${{ vars.CLOUDBUILD_BUILDER_IMAGE }},_CACHE_BUCKET=${{ vars.CLOUDBUILD_CACHE_BUCKET }},_ARTIFACT_BUCKET=${{ vars.CLOUDBUILD_ARTIFACT_BUCKET }},_ANALYSIS_API_URL=${{ vars.ANALYSIS_API_URL }}" \
             --async --format='value(id)')
           echo "build_id=$BUILD_ID" >> "$GITHUB_OUTPUT"
 
