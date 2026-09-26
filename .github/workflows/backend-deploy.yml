@@ -1,0 +1,108 @@
+name: Backend Deploy (Cloud Run)
+
+# 音響分析API(backend/)を Cloud Run にデプロイする(Issue #11)。
+# Cloud Build でイメージをビルドして Artifact Registry に push し、Cloud Run に反映する。
+#
+# トリガー: develop ブランチへのマージ(push)時に backend/** の変更があれば自動実行。
+#           手動実行(workflow_dispatch)も可能。
+# 事前準備(GCPリソース・権限・Secret Manager): docs/operations/deploy-cloud-run.md
+on:
+  workflow_dispatch:
+  push:
+    branches: [develop]
+    paths:
+      - 'backend/**'
+      - 'cloudbuild/backend/**'
+      - '.github/workflows/backend-deploy.yml'
+
+concurrency:
+  group: backend-deploy
+  cancel-in-progress: false
+
+env:
+  SERVICE_NAME: repeating-recorder-analysis
+  ARTIFACT_REPOSITORY: analysis-api
+  API_KEY_SECRET: analysis-api-key
+  RUNTIME_SERVICE_ACCOUNT_NAME: analysis-api-runtime
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDP }}
+          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: Build and push image (Cloud Build)
+        id: build
+        run: |
+          IMAGE="${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/${ARTIFACT_REPOSITORY}/${SERVICE_NAME}:${GITHUB_SHA}"
+          echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
+          gcloud builds submit backend \
+            --config=cloudbuild/backend/cloudbuild.yaml \
+            --project="${{ vars.GCP_PROJECT_ID }}" \
+            --region="${{ vars.GCP_REGION }}" \
+            --service-account="${{ vars.CLOUDBUILD_SERVICE_ACCOUNT }}" \
+            --gcs-source-staging-dir="gs://${{ vars.CLOUDBUILD_STAGING_BUCKET }}/backend-source" \
+            --substitutions="_IMAGE=$IMAGE"
+
+      # 設定値の根拠: docs/design/architecture.md「Cloud Run の推奨設定」
+      # min-instances=0: 常時課金を避けるため都度起動(Issue #11 レビューで決定)
+      # --allow-unauthenticated: APIキー(X-API-Key)でアプリ側が認証する
+      - name: Deploy to Cloud Run
+        run: |
+          gcloud run deploy "$SERVICE_NAME" \
+            --image="${{ steps.build.outputs.image }}" \
+            --project="${{ vars.GCP_PROJECT_ID }}" \
+            --region="${{ vars.GCP_REGION }}" \
+            --service-account="${RUNTIME_SERVICE_ACCOUNT_NAME}@${{ vars.GCP_PROJECT_ID }}.iam.gserviceaccount.com" \
+            --set-secrets="ANALYSIS_API_KEY=${API_KEY_SECRET}:latest" \
+            --cpu=1 \
+            --memory=1Gi \
+            --concurrency=2 \
+            --min-instances=0 \
+            --max-instances=2 \
+            --timeout=60 \
+            --allow-unauthenticated \
+            --quiet
+
+      - name: Smoke test (/healthz)
+        run: |
+          URL=$(gcloud run services describe "$SERVICE_NAME" \
+            --project="${{ vars.GCP_PROJECT_ID }}" \
+            --region="${{ vars.GCP_REGION }}" \
+            --format='value(status.url)')
+          curl -sS -f --max-time 60 "$URL/healthz"
+
+      - name: Notify Slack
+        if: always()
+        continue-on-error: true
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+        run: |
+          if [ -z "$SLACK_WEBHOOK_URL" ]; then
+            echo "SLACK_WEBHOOK_URL is not set. Skipping Slack notification."
+            exit 0
+          fi
+
+          if [ "${{ job.status }}" = "success" ]; then
+            EMOJI=":white_check_mark:"
+            RESULT="成功"
+          else
+            EMOJI=":x:"
+            RESULT="失敗"
+          fi
+
+          RUN_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          curl -sS -f --max-time 10 -X POST -H 'Content-type: application/json' \
+            --data "{\"text\":\"${EMOJI} *Backend Deploy (Cloud Run)* が${RESULT}しました\nbranch: \`${GITHUB_REF_NAME}\`\n<${RUN_URL}|実行結果を見る>\"}" \
+            "$SLACK_WEBHOOK_URL"

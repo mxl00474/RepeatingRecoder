@@ -1,0 +1,14 @@
+# 音響分析API(backend/)のDockerイメージをビルドして Artifact Registry に push する。
+# 呼び出し元: .github/workflows/backend-deploy.yml(ソースとして backend/ ディレクトリを渡す)
+# 手順書: docs/operations/deploy-cloud-run.md
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args: ['build', '-t', '${_IMAGE}', '.']
+
+images:
+  - '${_IMAGE}'
+
+options:
+  logging: CLOUD_LOGGING_ONLY # カスタムサービスアカウント指定時の必須設定
+
+# _IMAGE は呼び出し側(GitHub Actions)から必ず渡すこと

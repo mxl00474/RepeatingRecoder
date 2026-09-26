@@ -23,6 +23,9 @@ options:
 substitutions:
   _CACHE_BUCKET: repeatingrecorder-build-android-cache
   _ARTIFACT_BUCKET: repeatingrecorder-build-android-artifacts
+  # 音響分析APIの接続先。未設定(空)でもビルドは成功し、音響分析機能のUIが非表示になる
+  _ANALYSIS_API_URL: ''
+  _ANALYSIS_API_KEY: ''
   # _BUILDER_IMAGE は呼び出し側(GitHub Actions)から必ず渡すこと
 
 steps:
@@ -63,6 +66,11 @@ steps:
     entrypoint: bash
     env:
       - GRADLE_USER_HOME=/workspace/.gradle-cache
+      # 音響分析API(Issue #11)。release ビルドは Gradle 内で JS をバンドルするため、
+      # ここで渡した EXPO_PUBLIC_ 変数がバンドルに埋め込まれる。空の場合はアプリ側で
+      # 音響分析機能のUIが非表示になる(docs/operations/deploy-cloud-run.md 参照)
+      - EXPO_PUBLIC_ANALYSIS_API_URL=${_ANALYSIS_API_URL}
+      - EXPO_PUBLIC_ANALYSIS_API_KEY=${_ANALYSIS_API_KEY}
     args:
       - -c
       - ./gradlew assembleRelease

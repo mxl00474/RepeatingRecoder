@@ -1,0 +1,10 @@
+# 本番用依存(`==` で固定。更新時はテストと目視確認を行う: docs/design/architecture.md「依存関係管理」)
+fastapi==0.141.1
+uvicorn[standard]==0.54.0
+python-multipart==0.0.32
+pydantic==2.13.5
+pydantic-settings==2.15.0
+av==18.1.0
+librosa==1.0.0
+numpy==2.5.3
+scipy==1.18.1

@@ -57,7 +57,7 @@ Issue本文の指示により、**フェーズ0(調査・ドキュメント作�
 - [x] 参考画像との比較を行い、表示窓・対数周波数軸・turbo配色・右端ラベルを設計に追加(転送量を実測)
 - [x] 追加要望「既存の波形表示を残し、設定でどちらを表示するか切り替える」の仕様をドキュメントに記載(表示設定、`AppSettingsStore`)
 - [x] 表示エリアを狭めないレイアウトのルールと、間引き方式への切り戻し手段(`maxTimeFrames`、`SPECTROGRAM_RENDER_MODE`)・判断基準をドキュメントに記載
-- [ ] ドキュメント全体のレビュー結果と、追加の確認事項(`design.md` #8〜10)の回答を反映
+- [x] ドキュメント全体のレビュー結果と、追加の確認事項(`design.md` #8〜10)の回答を反映(2026-09-26 レビュー承認。#8〜10 は提案どおりで実装着手の指示)
 
 ## フェーズ1: 技術検証(レビュー承認後に着手)
 
@@ -66,19 +66,22 @@ Issue本文の指示により、**フェーズ0(調査・ドキュメント作�
 
 ## フェーズ2: バックエンド Phase 1(スペクトログラムAPI)
 
-- [ ] `backend/` の骨格作成(`main.py`、`pyproject.toml`、`requirements.txt`、`requirements-dev.txt`、`src/` / `tests/` パッケージ)
-- [ ] `src/config.py`(pydantic-settings)と `src/errors.py`(ドメイン例外)
-- [ ] `src/services/audio_decoder.py` + テスト(16kHzモノラル化、破損データ、長さ上限)
-- [ ] `src/services/spectrogram_service.py` + テスト(正弦波のピーク行、形状、`maxTimeFrames` 指定時の最大値プーリング、無音)
-- [ ] `src/models/analysis.py`(camelCase エイリアスのレスポンスモデル)
-- [ ] `src/services/analysis_service.py` + テスト
-- [ ] `src/api/dependencies.py`(APIキー検証)+ `src/api/analysis_router.py`(サイズ上限、例外 → HTTPエラー)+ テスト
-- [ ] `GET /healthz`
-- [ ] `ruff check` / `ruff format --check` / `mypy` / `pytest --cov=src --cov-fail-under=80` がすべて成功
-- [ ] `Dockerfile` を本構成用に書き換え(alembic 削除)、ローカルでイメージビルド・起動確認
-- [ ] `.github/workflows/backend-ci.yml` から不要な環境変数(OPENAI / JWT / DATABASE_URL)を削除
-- [ ] `docs/operations/deploy-cloud-run.md` 作成(Secret Manager、デプロイコマンド、推奨設定)
-- [ ] `.github/workflows/backend-deploy.yml` 作成(develop マージ時に Cloud Run へデプロイ)
+- [x] `backend/` の骨格作成(`main.py`、`pyproject.toml`、`requirements.txt`、`requirements-dev.txt`、`src/` / `tests/` パッケージ)
+- [x] `src/config.py`(pydantic-settings)と `src/errors.py`(ドメイン例外)
+- [x] `src/services/audio_decoder.py` + テスト(16kHzモノラル化、破損データ、長さ上限)
+- [x] `src/services/spectrogram_service.py` + テスト(正弦波のピーク行、形状、`maxTimeFrames` 指定時の最大値プーリング、無音)
+- [x] `src/models/analysis.py`(camelCase エイリアスのレスポンスモデル)
+- [x] `src/services/analysis_service.py` + テスト
+- [x] `src/api/dependencies.py`(APIキー検証)+ `src/api/analysis_router.py`(サイズ上限、例外 → HTTPエラー)+ テスト
+- [x] `GET /healthz`
+- [x] `ruff check` / `ruff format --check` / `mypy` / `pytest --cov=src --cov-fail-under=80` がすべて成功(49件、カバレッジ99%)
+- [x] `Dockerfile` を本構成用に書き換え(alembic 削除)、`uvicorn main:app` をローカル起動して60秒のM4Aで疎通確認(0.41〜0.61秒、応答723KB)
+- [ ] Dockerイメージのビルド・起動確認(サンドボックスに Docker デーモンがないため、初回の Cloud Build 実行で確認する)
+- [x] `.github/workflows/backend-ci.yml` から不要な環境変数(OPENAI / JWT / DATABASE_URL)を削除
+- [x] `docs/operations/deploy-cloud-run.md` 作成(Secret Manager、デプロイコマンド、推奨設定)
+- [x] `.github/workflows/backend-deploy.yml` 作成(develop マージ時に Cloud Run へデプロイ)+ `cloudbuild/backend/cloudbuild.yaml`
+- [x] develop の Android release ビルドに解析APIのURL/キーを渡す(`vars.ANALYSIS_API_URL` / `secrets.ANALYSIS_API_KEY`、未設定でもビルド成功)
+- [ ] GCPリソースの準備(`deploy-cloud-run.md` 手順1〜5)と初回デプロイ(GCP実環境へのアクセスが必要なため、ユーザー環境で実施)
 - [ ] Cloud Run 上で 10/30/60秒 の処理時間・コールドスタート時間を計測し、`design.md` に記録
 
 ## フェーズ3: モバイル Phase 1(スペクトログラム表示)

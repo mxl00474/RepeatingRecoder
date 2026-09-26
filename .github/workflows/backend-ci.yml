@@ -17,10 +17,9 @@ jobs:
         working-directory: backend
 
     env:
-      OPENAI_API_KEY: sk-placeholder
-      JWT_SECRET_KEY: test-secret-key-for-ci
-      DATABASE_URL: sqlite+aiosqlite:///./test.db
-      ENVIRONMENT: test
+      # テストでは Settings を明示的に渡すが、環境変数から読み込む経路の
+      # 動作確認用にダミーのキーを設定しておく(本番のキーは Secret Manager)
+      ANALYSIS_API_KEY: ci-dummy-key
 
     steps:
       - name: Checkout repository

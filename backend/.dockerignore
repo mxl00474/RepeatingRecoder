@@ -45,3 +45,8 @@ coverage.xml
 dist/
 build/
 *.egg-info/
+
+# 音声ファイル(テストデータとしてもコミット・イメージ同梱しない)
+*.wav
+*.m4a
+*.mp3
