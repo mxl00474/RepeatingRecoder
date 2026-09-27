@@ -1,7 +1,11 @@
 name: Backend Deploy (Cloud Run)
 
 # 音響分析API(backend/)を Cloud Run にデプロイする(Issue #11)。
-# Cloud Build でイメージをビルドして Artifact Registry に push し、Cloud Run に反映する。
+# ビルド用プロジェクト(vars.GCP_PROJECT_ID)の Cloud Build でイメージをビルドして
+# Artifact Registry に push し、実行用プロジェクト(vars.ANALYSIS_GCP_PROJECT_ID)の
+# Cloud Run に反映する。ビルドとデプロイは別のサービスアカウントで行い、ビルド用の
+# サービスアカウントには実行用プロジェクトの権限を与えない
+# (docs/design/architecture.md「GCPプロジェクトの構成」)。
 #
 # トリガー: develop ブランチへのマージ(push)時に backend/** の変更があれば自動実行。
 #           手動実行(workflow_dispatch)も可能。
@@ -35,6 +39,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # ビルド: ビルド用プロジェクトの gha-android-builder として認証
       - uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDP }}
@@ -55,6 +60,13 @@ jobs:
             --gcs-source-staging-dir="gs://${{ vars.CLOUDBUILD_STAGING_BUCKET }}/backend-source" \
             --substitutions="_IMAGE=$IMAGE"
 
+      # デプロイ: 実行用プロジェクトのデプロイ専用SA(analysis-deployer)として認証し直す。
+      # Workload Identity プール・プロバイダーはビルド用と共通
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDP }}
+          service_account: ${{ secrets.ANALYSIS_DEPLOY_SERVICE_ACCOUNT }}
+
       # 設定値の根拠: docs/design/architecture.md「Cloud Run の推奨設定」
       # min-instances=0: 常時課金を避けるため都度起動(Issue #11 レビューで決定)
       # --allow-unauthenticated: APIキー(X-API-Key)でアプリ側が認証する
@@ -62,9 +74,9 @@ jobs:
         run: |
           gcloud run deploy "$SERVICE_NAME" \
             --image="${{ steps.build.outputs.image }}" \
-            --project="${{ vars.GCP_PROJECT_ID }}" \
+            --project="${{ vars.ANALYSIS_GCP_PROJECT_ID }}" \
             --region="${{ vars.GCP_REGION }}" \
-            --service-account="${RUNTIME_SERVICE_ACCOUNT_NAME}@${{ vars.GCP_PROJECT_ID }}.iam.gserviceaccount.com" \
+            --service-account="${RUNTIME_SERVICE_ACCOUNT_NAME}@${{ vars.ANALYSIS_GCP_PROJECT_ID }}.iam.gserviceaccount.com" \
             --set-secrets="ANALYSIS_API_KEY=${API_KEY_SECRET}:latest" \
             --cpu=1 \
             --memory=1Gi \
@@ -78,7 +90,7 @@ jobs:
       - name: Smoke test (/healthz)
         run: |
           URL=$(gcloud run services describe "$SERVICE_NAME" \
-            --project="${{ vars.GCP_PROJECT_ID }}" \
+            --project="${{ vars.ANALYSIS_GCP_PROJECT_ID }}" \
             --region="${{ vars.GCP_REGION }}" \
             --format='value(status.url)')
           curl -sS -f --max-time 60 "$URL/healthz"

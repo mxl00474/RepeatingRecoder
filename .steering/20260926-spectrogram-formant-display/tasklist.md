@@ -81,7 +81,8 @@ Issue本文の指示により、**フェーズ0(調査・ドキュメント作�
 - [x] `docs/operations/deploy-cloud-run.md` 作成(Secret Manager、デプロイコマンド、推奨設定)
 - [x] `.github/workflows/backend-deploy.yml` 作成(develop マージ時に Cloud Run へデプロイ)+ `cloudbuild/backend/cloudbuild.yaml`
 - [x] develop の Android release ビルドに解析APIのURL/キーを渡す(`vars.ANALYSIS_API_URL` / `secrets.ANALYSIS_API_KEY`、未設定でもビルド成功)
-- [ ] GCPリソースの準備(`deploy-cloud-run.md` 手順1〜5)と初回デプロイ(GCP実環境へのアクセスが必要なため、ユーザー環境で実施)
+- [x] ビルド用と実行用で GCP プロジェクトを分ける構成に変更(2026-09-27 ユーザー承認。実行用 `repeatingrecorder-dev` を新設し、デプロイは実行用プロジェクトの専用SAで行う。`deploy-cloud-run.md`・`backend-deploy.yml`・Android の Cloud Build 設定・`architecture.md` を更新)
+- [ ] GCPリソースの準備(`deploy-cloud-run.md` 手順1〜6)と初回デプロイ(GCP実環境へのアクセスが必要なため、ユーザー環境で実施)
 - [ ] Cloud Run 上で 10/30/60秒 の処理時間・コールドスタート時間を計測し、`design.md` に記録
 
 ## フェーズ3: モバイル Phase 1(スペクトログラム表示)

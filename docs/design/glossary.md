@@ -5,7 +5,7 @@
 このドキュメントは、Repeating Recorder プロジェクト内で使用される用語の定義を管理します。
 `docs/design/product-requirements.md`、`functional-design.md`、`architecture.md`、`repository-structure.md`、`development-guidelines.md` で使われる用語を統一的に定義するものです。
 
-**更新日**: 2026-09-26(Issue #11: 音響分析機能の用語を追加)
+**更新日**: 2026-09-27(Issue #11: 音響分析機能・GCPプロジェクト構成の用語を追加)
 
 ## ドメイン用語
 
@@ -308,7 +308,13 @@
 
 **公式サイト**: https://cloud.google.com/run
 
-**本プロジェクトでの用途**: 解析APIの実行環境(asia-northeast1、1 vCPU / 1GiB。推奨設定は `architecture.md` 参照)。姉妹プロジェクト(VoiceTranscript)と同じ構成
+**本プロジェクトでの用途**: 解析APIの実行環境(asia-northeast1、1 vCPU / 1GiB。推奨設定は `architecture.md` 参照)。姉妹プロジェクト(VoiceTranscript)と同じ構成。ビルド用とは別の実行用プロジェクトで動かす([ビルド用プロジェクト / 実行用プロジェクト](#ビルド用プロジェクト--実行用プロジェクト))
+
+### ビルド用プロジェクト / 実行用プロジェクト
+
+**定義**: Google Cloud のプロジェクトの役割分担。ビルド用プロジェクト(`repeatingrecorder-build`)はアプリ・APIのビルドとイメージの保管、実行用プロジェクト(`repeatingrecorder-dev`、公開時は `repeatingrecorder-prod`)は解析APIの実行とAPIキーの保管を担う
+
+**説明**: ビルド用のサービスアカウントの権限で実行環境を操作できないようにするため分けている。無料枠は請求先アカウント単位のため、分けても料金は増えない(`architecture.md`「GCPプロジェクトの構成」)
 
 ### コールドスタート (Cold Start)
 
@@ -640,6 +646,7 @@ throw new PermissionDeniedError('microphone');
 ### は行
 - [波形データ](#波形データ-waveform-data) - ドメイン用語
 - [比較再生](#比較再生) - ドメイン用語
+- [ビルド用プロジェクト / 実行用プロジェクト](#ビルド用プロジェクト--実行用プロジェクト) - 技術用語
 - [表示設定](#表示設定-display-settings) - ドメイン用語
 - [表示窓](#表示窓-viewport-window) - ドメイン用語
 - [表示モード](#表示モード-display-mode) - ドメイン用語

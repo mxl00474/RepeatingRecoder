@@ -121,6 +121,27 @@ React Native 0.76以降はNew Architectureがデフォルト有効(0.82以降は
 | Secret Manager | APIキーの保管 | 環境変数としてCloud Runに注入し、リポジトリにコミットしない |
 | GitHub Actions + Workload Identity 連携 | CI(`backend-ci.yml`)とデプロイ | Android Cloud Build と同じ認証方式を再利用する |
 
+### GCPプロジェクトの構成
+
+ビルド用のプロジェクトと、解析APIが動作する実行用のプロジェクトを分ける(Issue #11 のレビューで決定)。
+
+| プロジェクト | 役割 | 置くもの |
+|------------|------|---------|
+| `repeatingrecorder-build`(既存) | ビルド | Cloud Build、Artifact Registry(Android ビルド用イメージ・解析APIのイメージ)、Workload Identity プール、ビルド用のサービスアカウント |
+| `repeatingrecorder-dev` | 実行(開発・個人利用) | 解析APIの Cloud Run、APIキー(Secret Manager)、実行用・デプロイ用のサービスアカウント |
+| `repeatingrecorder-prod`(一般公開時に追加) | 実行(本番) | `dev` と同じ構成 |
+
+**分ける理由**:
+1. **権限の分離**: ビルド用のサービスアカウント(GitHub Actions・Cloud Build)は広い権限を持つ。同じプロジェクトに実行環境があると、その権限で本番のAPIキーや Cloud Run を操作できてしまう。デプロイは実行用プロジェクト側の専用サービスアカウントで行い、ビルド用のサービスアカウントには実行用プロジェクトの権限を与えない(例外は、Android ビルドがAPIキーを埋め込むための「APIキーのSecret 1件だけ」の読み取り権限)
+2. **影響範囲の分離**: ビルド側の設定ミスや割り当て(クォータ)の消費が、実行環境に影響しない。ログ・コストも実行環境の分だけを見られる
+3. **後からの分離はコストが高い**: 分離するとAPIのURLが変わり、配布済みアプリの接続先の変更が必要になるため、最初から分けておく
+
+**イメージの扱い**: 解析APIのイメージはビルド用プロジェクトで1回だけビルドし、実行用プロジェクトの Cloud Run(サービスエージェント)にそのリポジトリの読み取り権限だけを付与して参照させる(同じイメージを `dev` → `prod` へそのままデプロイできる)。
+
+**費用**: プロジェクトの作成自体は無料で、課金は利用したリソースの量のみ。無料枠は請求先アカウント単位で計算されるため、全プロジェクトを同じ請求先アカウントに紐付ければ、プロジェクトを分けても料金は増えない。
+
+手順は `docs/operations/deploy-cloud-run.md` を参照。
+
 ## 音響分析機能(Issue #11)
 
 > 詳細な調査・設計は `.steering/20260926-spectrogram-formant-display/design.md` を参照。本節は恒久的な技術判断のみを記載する。
@@ -278,7 +299,7 @@ MVPではデータベース(SQLite等)を導入しない。P1で録音保存機�
 
 - **暗号化**: MVPでは音声データの暗号化は行わない(端末内保存かつネットワーク送信を行わないため、PRDのプライバシー方針と整合)。P1以降でクラウド保存機能を追加する場合は保存時暗号化を必須とする
 - **アクセス制御**: 録音の一時ファイルはアプリ専用のサンドボックス領域(iOS: `Documents`/`tmp`配下、Androidアプリ内部ストレージ)に保存し、他アプリからアクセスできないようにする
-- **機密情報管理**: 解析APIのAPIキーは、サーバー側は Secret Manager から環境変数で注入、モバイル側はビルド時の環境変数(`EXPO_PUBLIC_ANALYSIS_API_KEY`)で埋め込み、いずれもリポジトリにコミットしない
+- **機密情報管理**: 解析APIのAPIキーは実行用プロジェクト(`repeatingrecorder-dev`)の Secret Manager に置き、サーバー側は Cloud Run の環境変数として注入、モバイル側はビルド時の環境変数(`EXPO_PUBLIC_ANALYSIS_API_KEY`)で埋め込む(Android の Cloud Build はビルド中に Secret Manager から取得し、ビルド設定・ログに残さない)。いずれもリポジトリにコミットしない
 
 ### 音響分析機能のデータ送信(プライバシー)
 
@@ -324,8 +345,9 @@ EAS Build(Expoのクラウドビルドサービス)のプロファイルを用�
 ### バックエンド(音響分析機能)
 
 - Dockerイメージ(`backend/Dockerfile`、マルチステージ・非rootユーザー)を Artifact Registry に登録し、Cloud Run にデプロイする
-- `develop` へのマージ時に GitHub Actions(Workload Identity 連携)でデプロイする。手順は `docs/operations/deploy-cloud-run.md`(Phase 1で作成)
-- 既存の `backend/Dockerfile` は起動時に `alembic upgrade head` を実行する構成になっているが、本バックエンドはデータベースを持たないため Phase 1 で削除する
+- `develop` へのマージ時に GitHub Actions(Workload Identity 連携)でデプロイする。イメージはビルド用プロジェクトでビルドし、実行用プロジェクト `repeatingrecorder-dev` の Cloud Run にデプロイする(上記「GCPプロジェクトの構成」)。手順は `docs/operations/deploy-cloud-run.md`
+- 一般公開時は実行用プロジェクト `repeatingrecorder-prod` を追加し、同じイメージを本番へデプロイする(`main` へのマージ等をトリガーにした別ワークフロー。GitHub Environments で承認を必須にする)
+- Dockerfile はデータベースを持たない構成(起動時の `alembic upgrade head` を削除済み)
 
 ## テスト戦略
 
