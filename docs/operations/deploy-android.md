@@ -198,7 +198,7 @@ gcloud storage buckets create gs://repeatingrecorder-build-android-artifacts \
 >
 > `gcloud builds submit`はアップロード前に**バケット自体の存在確認**(`storage.buckets.get`)を行う。`roles/storage.objectAdmin`は「オブジェクト(ファイル)」に対する権限(`storage.objects.*`)のみで`storage.buckets.get`を含まないため、これだけでは`storage.buckets.get`が拒否され、`The user is forbidden from accessing the bucket [...]. ... "serviceusage.services.use" ...`という(実態とは異なる原因を示唆する)汎用エラーになる。手順4で`roles/storage.legacyBucketReader`をあわせて付与することで解消する。
 
-成果物バケットは、GitHub Actions Artifactの保持期間(`retention-days: 14`)に合わせてライフサイクルルールで自動削除する(手動でのクリーンアップ漏れによる際限ない容量増加を防ぐ)。
+成果物バケットは、ライフサイクルルールで**作成から14日で自動削除**する(手動でのクリーンアップ漏れによる際限ない容量増加を防ぐ)。APKはGitHub Actions Artifactには置かず、このバケットが唯一の保存先になる(下記「成果物をGitHub Actions Artifactに置かない理由」参照)。長期保存が必要な成果物は、14日以内に手動で別の場所へ退避すること。
 
 ```bash
 cat <<'EOF' > /tmp/artifact-lifecycle.json
@@ -257,7 +257,7 @@ gcloud projects add-iam-policy-binding $PROJECT_ID \
   --member="serviceAccount:gha-android-builder@${PROJECT_ID}.iam.gserviceaccount.com" \
   --role="roles/serviceusage.serviceUsageConsumer"
 
-# 成果物バケットからのダウンロード権限
+# 成果物バケットの閲覧権限(ジョブサマリーにリンクを出す前に gcloud storage ls で成果物の存在を確認する)
 gcloud storage buckets add-iam-policy-binding gs://repeatingrecorder-build-android-artifacts \
   --member="serviceAccount:gha-android-builder@${PROJECT_ID}.iam.gserviceaccount.com" \
   --role="roles/storage.objectViewer"
@@ -366,18 +366,30 @@ gcloud iam service-accounts add-iam-policy-binding \
 |---|---------|------|
 | 1 | `actions/checkout@v4` | リポジトリを取得。`cloudbuild/android/`配下の設定ファイルと`mobile/`のソースをCloud Buildへの送信対象に含める |
 | 2 | `google-github-actions/auth@v2` | Workload Identity Federation経由で`gha-android-builder`サービスアカウントとしてGCPに認証(長期鍵ファイルなし) |
-| 3 | `google-github-actions/setup-gcloud@v2` | 以降のステップで`gcloud`/`gsutil`コマンドを使えるようにする |
-| 4 | (feature用のみ)`Determine artifact name` | ブランチ名を含んだアーティファクト名(`android-dev-client-<ブランチ名>-<実行番号>`)を組み立てる。複数の`feature/*`ブランチから実行した際に成果物を区別しやすくする |
-| 5 | `Submit Cloud Build` | `gcloud builds submit --async`でビルドを起動しログをストリーミング、完了後`gcloud builds describe`で成否判定(`SUCCESS`以外は`exit 1`) |
-| 6 | `Download build artifacts from GCS` | ビルド成功後、`cloudbuild.yaml`/`cloudbuild-dev-client.yaml`の`upload-artifacts`ステップがGCSに置いたAPKを`gsutil cp`でGitHub Actionsのランナーへダウンロードする |
-| 7 | `actions/upload-artifact@v4` | ダウンロードしたAPKをGitHub Actions Artifactとして保存(`retention-days: 14`) |
-| 8 | `Notify Slack` | `docs/operations/cd-notifications.md`参照 |
+| 3 | `google-github-actions/setup-gcloud@v2` | 以降のステップで`gcloud`コマンドを使えるようにする |
+| 4 | `Submit Cloud Build` | `gcloud builds submit --async`でビルドを起動しログをストリーミング、完了後`gcloud builds describe`で成否判定(`SUCCESS`以外は`exit 1`) |
+| 5 | `Publish artifact links to job summary` | ビルド成功後、`cloudbuild.yaml`/`cloudbuild-dev-client.yaml`の`upload-artifacts`ステップがGCS(`gs://<成果物バケット>/<BUILD_ID>/`)に置いたapk/aabを`gcloud storage ls`で確認し、各ファイルのダウンロードリンク・Console詳細リンク・保存フォルダへのリンク・Cloud Buildのビルド詳細へのリンクをジョブサマリー(`$GITHUB_STEP_SUMMARY`)に書き出す。成果物が1つも見つからない場合はジョブを失敗させる |
+| 6 | `Notify Slack` | `docs/operations/cd-notifications.md`参照 |
 
 ### 実行結果の確認場所
 
 - **リアルタイムのビルドログ**: GitHub Actionsの実行画面(`Submit Cloud Build`ステップのログにストリーミング表示される)
 - **過去のビルド履歴**: GCP Console → Cloud Build → 履歴(`https://console.cloud.google.com/cloud-build/builds`)。ビルドIDで検索・再確認できる
-- **成果物(APK)**: GitHub Actionsの実行結果画面下部の`Artifacts`セクション(`android-build-<実行番号>` / `android-dev-client-<ブランチ名>-<実行番号>`)
+- **成果物(APK)**: GitHub Actionsの実行結果画面(Summary)に出力される表のリンクから取得する。実体はGCSの`gs://repeatingrecorder-build-android-artifacts/<BUILD_ID>/`に保存されている
+  - `ダウンロード`リンク(`https://storage.cloud.google.com/...`)を開くと、ブラウザでそのままAPKをダウンロードできる
+  - リンクを開くには、`repeatingrecorder-build`プロジェクトの閲覧権限(例: `roles/storage.objectViewer`)を持つGoogleアカウントでのログインが必要
+  - 成果物は**作成から14日で自動削除**される(手順3のライフサイクルルール)。長期保存が必要なものは手動で退避すること
+
+### 成果物をGitHub Actions Artifactに置かない理由
+
+以前は、GCSに置いたAPKをランナーへダウンロードし、`actions/upload-artifact@v4`でGitHub Actions Artifactにも保存していた。この方式は次の理由で廃止した(issue #13。姉妹プロジェクトで`Failed to CreateArtifact: Artifact storage quota has been hit.`によりビルドが失敗し続けた事例を受けた対応)。
+
+- PrivateリポジトリのActions Artifactストレージは、**アカウント単位の無料枠**(GitHub Freeで500MB)を使う
+- この枠は「その月に積み上がった使用量(GB×保持時間)」で判定されるため、数十MBのAPKを14日保持するビルドを繰り返すと月の途中で枠を使い切る
+- 枠を超えた後は、Artifactを削除しても**翌請求サイクルまで回復しない**。その間`upload-artifact`ステップが失敗し続け、ビルド自体は成功していてもジョブが失敗扱いになる
+- APKはCloud Buildの`upload-artifacts`ステップでGCSに保存済みのため、GitHub側への保存は二重保存にすぎない
+
+そのため、GitHub側にはGCS上の成果物へのリンクだけをジョブサマリーとして残す構成にしている。
 
 ---
 
@@ -386,12 +398,12 @@ gcloud iam service-accounts add-iam-policy-binding \
 1. `mobile/app.json`の`expo.android.package`が設定済みであることを確認する(前提条件参照)
 2. `Actions`タブから`Android Native Build (Cloud Build)`ワークフローを`workflow_dispatch`で手動実行する
 3. `gcloud builds submit`のログがGitHub Actionsのジョブログにストリーミングされることを確認する(Cloud Build ConsoleでもビルドID単位で確認可能)
-4. ビルド成功後、`Artifacts`にAPKがアップロードされることを確認する
+4. ビルド成功後、実行結果画面(Summary)に成果物リンクの表が出力され、`ダウンロード`リンクからAPKを取得できることを確認する
 5. 2回目以降の実行で、`restore-cache`ステップのログに`no gradle cache yet`が出ず、キャッシュが復元されていることを確認する
 6. ダウンロードしたAPKを実機/エミュレータにインストールし、**Metroを起動しなくてもそのまま正常に起動する**ことを確認する
 7. `mobile/**`を変更したコミットを`develop`にマージし、自動実行されることを確認する
 8. `Actions`タブから`Android Dev Client Build (Cloud Build)`ワークフローを`workflow_dispatch`で手動実行し、`Use workflow from`で任意の`feature/*`ブランチを選択して実行する
-9. ダウンロードしたAPKをインストールし、`npm run dev:client`でMetroに接続して初めて起動することを確認する(Metro未接続では赤い画面になるのが正常な挙動)
+9. 同様にSummaryのリンクからダウンロードしたAPKをインストールし、`npm run dev:client`でMetroに接続して初めて起動することを確認する(Metro未接続では赤い画面になるのが正常な挙動)
 10. develop用・feature用の両APKを同一端末に同時にインストールできる(applicationIdSuffixにより別アプリとして扱われる)ことを確認する
 11. ホーム画面で両アプリのアイコン下の表示名が`[Develop] Repeating Recorder` / `[Feature] Repeating Recorder`のようにそれぞれ異なり、どちらを起動すればよいか一目で判別できることを確認する
 
@@ -399,11 +411,12 @@ gcloud iam service-accounts add-iam-policy-binding \
 
 ## 使い方(日常運用)
 
-- **developの日常的な稼働確認**: 特に操作不要。`mobile/**`に変更を含むマージで自動的にAPKがビルドされる。`Artifacts`からダウンロードしてインストールし、そのまま日常的に使う(Metro不要)
+- **developの日常的な稼働確認**: 特に操作不要。`mobile/**`に変更を含むマージで自動的にAPKがビルドされる。実行結果画面(Summary)の`ダウンロード`リンクから取得してインストールし、そのまま日常的に使う(Metro不要)
 - **featureブランチでの動作確認**: `Actions`タブ → `Android Dev Client Build (Cloud Build)` → `Run workflow` → 対象の`feature/*`ブランチを選択して実行する。一度インストールすれば、ネイティブ依存を変更しない限り`npm run dev:client`でMetroに接続するだけで以降のJS変更を確認できる(再ビルド不要)
 - APKのインストール方法(いずれも):
-  - PCでダウンロードしたzipを展開し、USBケーブル経由で`adb install <ファイル名>.apk`する
-  - スマホのブラウザでGitHub Actionsの実行結果ページを開き、ログインした状態でzipをダウンロード→スマホの ファイル管理アプリで展開→APKをタップしてインストール
+  - PCでダウンロードしたAPKを、USBケーブル経由で`adb install <ファイル名>.apk`する
+  - スマホのブラウザでGitHub Actionsの実行結果ページ(Summary)を開き、`ダウンロード`リンクから(`repeatingrecorder-build`プロジェクトの閲覧権限を持つGoogleアカウントでログインした状態で)APKをダウンロード→APKをタップしてインストール
+- 成果物は作成から14日で自動削除されるため、それより古いビルドのAPKが必要な場合は再ビルドする
 
 ---
 

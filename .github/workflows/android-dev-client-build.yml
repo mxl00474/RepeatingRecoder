@@ -34,12 +34,6 @@ jobs:
 
       - uses: google-github-actions/setup-gcloud@v2
 
-      - name: Determine artifact name
-        id: artifact_name
-        run: |
-          SAFE_REF=$(echo "${{ github.ref_name }}" | tr '/' '-')
-          echo "value=android-dev-client-${SAFE_REF}-${{ github.run_number }}" >> "$GITHUB_OUTPUT"
-
       - name: Submit Cloud Build (Android dev client build)
         id: submit
         run: |
@@ -66,18 +60,46 @@ jobs:
             exit 1
           fi
 
-      - name: Download build artifacts from GCS
+      # 成果物(APK)は Cloud Build の upload-artifacts ステップで GCS に保存済み。
+      # GitHub Actions Artifact への二重保存はストレージ無料枠を使い切るため行わず、
+      # GCS 上の成果物へのリンクをジョブサマリーに出す(詳細: docs/operations/deploy-android.md)。
+      - name: Publish artifact links to job summary
+        env:
+          BUCKET: ${{ vars.CLOUDBUILD_ARTIFACT_BUCKET }}
+          BUILD_ID: ${{ steps.submit.outputs.build_id }}
+          PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          REGION: ${{ vars.GCP_REGION }}
+          TITLE: Android dev client build (feature)
         run: |
-          mkdir -p cloud-build-artifacts
-          gsutil -m cp -r \
-            "gs://${{ vars.CLOUDBUILD_ARTIFACT_BUCKET }}/${{ steps.submit.outputs.build_id }}/*" \
-            cloud-build-artifacts/
+          PREFIX="gs://${BUCKET}/${BUILD_ID}/"
+          # ls はプレフィックス配下にオブジェクトが1つも無い場合も非ゼロ終了する。
+          # 権限・通信エラーと区別できるよう、gcloud のエラー出力はそのままログに残す。
+          if ! LISTING=$(gcloud storage ls "$PREFIX"); then
+            echo "::error::Failed to list ${PREFIX} (no objects, or access error; see gcloud output above)"
+            exit 1
+          fi
+          FILES=$(grep -E '\.(apk|aab)$' <<< "$LISTING" || true)
+          if [ -z "$FILES" ]; then
+            echo "::error::No apk/aab found under ${PREFIX}"
+            exit 1
+          fi
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ${{ steps.artifact_name.outputs.value }}
-          path: cloud-build-artifacts/*.apk
-          retention-days: 14
+          {
+            echo "## ${TITLE}"
+            echo
+            echo "| ファイル | ダウンロード | 詳細 |"
+            echo "|---|---|---|"
+            while IFS= read -r URI; do
+              OBJECT="${URI#gs://${BUCKET}/}"
+              NAME="${OBJECT##*/}"
+              echo "| \`${NAME}\` | [ダウンロード](https://storage.cloud.google.com/${BUCKET}/${OBJECT}) | [Console](https://console.cloud.google.com/storage/browser/_details/${BUCKET}/${OBJECT}?project=${PROJECT_ID}) |"
+            done <<< "$FILES"
+            echo
+            echo "- 保存フォルダ: [gs://${BUCKET}/${BUILD_ID}/](https://console.cloud.google.com/storage/browser/${BUCKET}/${BUILD_ID}?project=${PROJECT_ID})"
+            echo "- Cloud Build: [ビルド詳細](https://console.cloud.google.com/cloud-build/builds;region=${REGION}/${BUILD_ID}?project=${PROJECT_ID})"
+            echo
+            echo "> 成果物は作成から14日で自動削除されます。リンクを開くには \`${PROJECT_ID}\` プロジェクトの閲覧権限を持つ Google アカウントでのログインが必要です。"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Notify Slack
         if: always()

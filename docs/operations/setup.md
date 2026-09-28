@@ -79,12 +79,12 @@ development build(`expo-dev-client`を組み込んだ、このアプリ専用の
 ローカルにAndroid SDKのフルセットアップが不要です。詳細な運用は`docs/operations/deploy-android.md`を参照してください。概要:
 
 1. GitHubの`Actions`タブ → `Android Dev Client Build (Cloud Build)`ワークフローを`workflow_dispatch`(手動実行)で、対象の`feature/*`ブランチを指定して実行する
-2. 実行完了後、`Artifacts`からAPK(`android-dev-client-<ブランチ名>-<実行番号>`)をダウンロードする
+2. 実行完了後、実行結果画面(Summary)に出力される表の`ダウンロード`リンクからAPKをダウンロードする(リンクを開くには`repeatingrecorder-build`プロジェクトの閲覧権限を持つGoogleアカウントでのログインが必要。成果物は作成から14日で自動削除される)
 3. 実機を`adb`で接続し、インストールする
    ```bash
    adb install <ダウンロードしたAPKのファイル名>.apk
    ```
-   (PCでダウンロードした場合。スマホのブラウザから直接ダウンロード→ファイル管理アプリで展開→タップしてインストールする方法もあります)
+   (PCでダウンロードした場合。スマホのブラウザから直接ダウンロード→タップしてインストールする方法もあります)
 4. 下記「Metroに接続してデバッグする」に進む
 
 ### 方法B: ローカルでネイティブビルドする
