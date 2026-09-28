@@ -366,7 +366,7 @@ gcloud iam service-accounts add-iam-policy-binding \
 |---|---------|------|
 | 1 | `actions/checkout@v4` | リポジトリを取得。`cloudbuild/android/`配下の設定ファイルと`mobile/`のソースをCloud Buildへの送信対象に含める |
 | 2 | `google-github-actions/auth@v2` | Workload Identity Federation経由で`gha-android-builder`サービスアカウントとしてGCPに認証(長期鍵ファイルなし) |
-| 3 | `google-github-actions/setup-gcloud@v2` | 以降のステップで`gcloud`/`gsutil`コマンドを使えるようにする |
+| 3 | `google-github-actions/setup-gcloud@v2` | 以降のステップで`gcloud`コマンドを使えるようにする |
 | 4 | `Submit Cloud Build` | `gcloud builds submit --async`でビルドを起動しログをストリーミング、完了後`gcloud builds describe`で成否判定(`SUCCESS`以外は`exit 1`) |
 | 5 | `Publish artifact links to job summary` | ビルド成功後、`cloudbuild.yaml`/`cloudbuild-dev-client.yaml`の`upload-artifacts`ステップがGCS(`gs://<成果物バケット>/<BUILD_ID>/`)に置いたapk/aabを`gcloud storage ls`で確認し、各ファイルのダウンロードリンク・Console詳細リンク・保存フォルダへのリンク・Cloud Buildのビルド詳細へのリンクをジョブサマリー(`$GITHUB_STEP_SUMMARY`)に書き出す。成果物が1つも見つからない場合はジョブを失敗させる |
 | 6 | `Notify Slack` | `docs/operations/cd-notifications.md`参照 |

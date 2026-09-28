@@ -72,7 +72,13 @@ jobs:
           TITLE: Android dev client build (feature)
         run: |
           PREFIX="gs://${BUCKET}/${BUILD_ID}/"
-          FILES=$(gcloud storage ls "$PREFIX" | grep -E '\.(apk|aab)$' || true)
+          # ls はプレフィックス配下にオブジェクトが1つも無い場合も非ゼロ終了する。
+          # 権限・通信エラーと区別できるよう、gcloud のエラー出力はそのままログに残す。
+          if ! LISTING=$(gcloud storage ls "$PREFIX"); then
+            echo "::error::Failed to list ${PREFIX} (no objects, or access error; see gcloud output above)"
+            exit 1
+          fi
+          FILES=$(grep -E '\.(apk|aab)$' <<< "$LISTING" || true)
           if [ -z "$FILES" ]; then
             echo "::error::No apk/aab found under ${PREFIX}"
             exit 1
