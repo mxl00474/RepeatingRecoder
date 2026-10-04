@@ -99,12 +99,6 @@ export function StatusOverlay({
         <Text testID="spectrogram-error" style={styles.overlayText}>
           {ANALYSIS_ERROR_MESSAGES[code]}
         </Text>
-        {/* [調査用・一時的] 開発ビルドでのみ、原因の手がかりを表示する */}
-        {typeof __DEV__ !== 'undefined' && __DEV__ && (
-          <Text selectable style={styles.debugText}>
-            {state.error.message}
-          </Text>
-        )}
         {!NON_RETRYABLE.has(code) && (
           <TouchableOpacity
             testID="spectrogram-retry-button"
@@ -154,11 +148,6 @@ const styles = StyleSheet.create({
     color: '#ffffff',
     fontSize: 12,
     textAlign: 'center',
-  },
-  debugText: {
-    color: '#ffff99',
-    fontSize: 9,
-    textAlign: 'left',
   },
   retryButton: {
     paddingHorizontal: 14,
