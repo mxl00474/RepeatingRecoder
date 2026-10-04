@@ -34,10 +34,10 @@ steps:
       - -c
       - |
         mkdir -p /workspace/.gradle-cache /workspace/.npm-cache
-        gsutil cp gs://${_CACHE_BUCKET}/gradle-cache.tar.gz /tmp/gradle-cache.tar.gz \
+        gcloud storage cp gs://${_CACHE_BUCKET}/gradle-cache.tar.gz /tmp/gradle-cache.tar.gz \
           && tar xzf /tmp/gradle-cache.tar.gz -C /workspace/.gradle-cache \
           || echo "no gradle cache yet, skipping restore"
-        gsutil cp gs://${_CACHE_BUCKET}/npm-cache.tar.gz /tmp/npm-cache.tar.gz \
+        gcloud storage cp gs://${_CACHE_BUCKET}/npm-cache.tar.gz /tmp/npm-cache.tar.gz \
           && tar xzf /tmp/npm-cache.tar.gz -C /workspace/.npm-cache \
           || echo "no npm cache yet, skipping restore"
 
@@ -67,24 +67,41 @@ steps:
       - -c
       - ./gradlew assembleDebug
 
-  # 更新後のキャッシュをGCSへ保存(ここまで到達 = ビルド成功)
-  - id: save-cache
-    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
-    entrypoint: bash
-    args:
-      - -c
-      - |
-        tar czf /tmp/gradle-cache.tar.gz -C /workspace/.gradle-cache .
-        gsutil cp /tmp/gradle-cache.tar.gz gs://${_CACHE_BUCKET}/gradle-cache.tar.gz
-        tar czf /tmp/npm-cache.tar.gz -C /workspace/.npm-cache .
-        gsutil cp /tmp/npm-cache.tar.gz gs://${_CACHE_BUCKET}/npm-cache.tar.gz
-
+  # ビルド成果物(APK)をGCSへ保存(ここまで到達 = ビルド成功)。
+  # キャッシュ保存より先に行い、キャッシュ保存がGCSの一時エラーで失敗しても成果物は残るようにする。
+  # gsutil は Resumable Upload 中の 503 で ResumableUploadException を投げて終了することがあるため、
+  # 429/5xx を自動リトライする gcloud storage を使う(issue #19)。
+  # 並列コンポジットアップロードは無効化し、通常のオブジェクト(MD5付き)として保存する
+  # (コンポジットオブジェクトはMD5を持たず、crcmodの無い環境のgsutil等ではダウンロード時に検証できないため)。
   - id: upload-artifacts
     name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
     entrypoint: bash
+    env:
+      - CLOUDSDK_STORAGE_PARALLEL_COMPOSITE_UPLOAD_ENABLED=False
     args:
       - -c
       - |
-        gsutil -m cp \
+        gcloud storage cp \
           mobile/android/app/build/outputs/apk/debug/*.apk \
           gs://${_ARTIFACT_BUCKET}/${BUILD_ID}/
+
+  # 更新後のキャッシュをGCSへ保存。キャッシュはビルド高速化のための最適化にすぎないため、
+  # 保存に失敗してもビルド全体は成功扱いにする(allowFailure)。Gradle側の保存に失敗しても
+  # npm側の保存は試み、どちらかが失敗した場合は最後に非0で終了して「許容された失敗」として記録する。
+  - id: save-cache
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: bash
+    allowFailure: true
+    env:
+      - CLOUDSDK_STORAGE_PARALLEL_COMPOSITE_UPLOAD_ENABLED=False
+    args:
+      - -c
+      - |
+        status=0
+        { tar czf /tmp/gradle-cache.tar.gz -C /workspace/.gradle-cache . \
+          && gcloud storage cp /tmp/gradle-cache.tar.gz gs://${_CACHE_BUCKET}/gradle-cache.tar.gz; } \
+          || { echo "failed to save gradle cache"; status=1; }
+        { tar czf /tmp/npm-cache.tar.gz -C /workspace/.npm-cache . \
+          && gcloud storage cp /tmp/npm-cache.tar.gz gs://${_CACHE_BUCKET}/npm-cache.tar.gz; } \
+          || { echo "failed to save npm cache"; status=1; }
+        exit $$status
