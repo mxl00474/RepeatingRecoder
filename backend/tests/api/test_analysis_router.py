@@ -26,9 +26,9 @@ def client_for(app: FastAPI, *, raise_app_exceptions: bool = True) -> httpx.Asyn
     return httpx.AsyncClient(transport=transport, base_url="http://test")
 
 
-class TestHealthz:
+class TestHealth:
     async def test_returns_ok_without_api_key(self, client: httpx.AsyncClient) -> None:
-        response = await client.get("/healthz")
+        response = await client.get("/health")
 
         assert response.status_code == 200
         assert response.json() == {"status": "ok"}

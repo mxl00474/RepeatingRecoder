@@ -101,11 +101,11 @@ export class AnalysisApiClient implements AnalysisApi {
   }
 
   /**
-   * サーバーを起動させておくための `/healthz` 呼び出し(コールドスタート対策)。
+   * サーバーを起動させておくための `/health` 呼び出し(コールドスタート対策)。
    * 結果は待たず、失敗は無視する。
    */
   warmUp(): void {
-    this.fetchFn(`${this.config.baseUrl}/healthz`).catch(() => {});
+    this.fetchFn(`${this.config.baseUrl}/health`).catch(() => {});
   }
 
   private async request(path: string, init: RequestInit): Promise<Response> {

@@ -87,13 +87,13 @@ jobs:
             --allow-unauthenticated \
             --quiet
 
-      - name: Smoke test (/healthz)
+      - name: Smoke test (/health)
         run: |
           URL=$(gcloud run services describe "$SERVICE_NAME" \
             --project="${{ vars.ANALYSIS_GCP_PROJECT_ID }}" \
             --region="${{ vars.GCP_REGION }}" \
             --format='value(status.url)')
-          curl -sS -f --max-time 60 "$URL/healthz"
+          curl -sS -f --max-time 60 "$URL/health"
 
       - name: Notify Slack
         if: always()

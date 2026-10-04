@@ -52,6 +52,6 @@ class ErrorResponse(CamelModel):
 
 
 class HealthResponse(CamelModel):
-    """`GET /healthz` のレスポンス."""
+    """`GET /health` のレスポンス."""
 
     status: Literal["ok"] = "ok"

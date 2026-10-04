@@ -292,7 +292,7 @@ backend/
 │   ├── __init__.py
 │   ├── config.py                 # pydantic-settings の Settings(APIキー・上限値)
 │   ├── errors.py                 # アプリケーション例外(AppError と派生クラス。code のみを持ちHTTPに依存しない)
-│   ├── app.py                    # create_app(): ルーター・例外ハンドラー・ミドルウェア・/healthz の登録
+│   ├── app.py                    # create_app(): ルーター・例外ハンドラー・ミドルウェア・/health の登録
 │   ├── api/
 │   │   ├── __init__.py
 │   │   ├── analysis_router.py    # POST /api/v1/analysis

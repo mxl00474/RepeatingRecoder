@@ -34,8 +34,9 @@ GitHub Actions (develop へ push)
   │           └─ docker build → Artifact Registry (repeatingrecorder-build/analysis-api) に push
   ├─ [デプロイ] 同じ Workload Identity 連携で analysis-deployer として認証(repeatingrecorder-dev)
   │     └─ gcloud run deploy repeating-recorder-analysis(repeatingrecorder-dev)
+  │           ├─ イメージの読み取り権限を確認: analysis-deployer / Cloud Run サービスエージェント(analysis-api の reader)
   │           └─ 実行SA: analysis-api-runtime / Secret: analysis-api-key → ANALYSIS_API_KEY
-  └─ GET /healthz でスモークテスト
+  └─ GET /health でスモークテスト
 ```
 
 ## 前提条件
@@ -166,6 +167,14 @@ gcloud iam service-accounts add-iam-policy-binding \
   --member="serviceAccount:${DEPLOYER_SA}" \
   --role="roles/iam.serviceAccountUser"
 
+# ビルド用プロジェクトの Artifact Registry(analysis-api)からイメージを読み取る権限。
+# 別プロジェクトのイメージを指定した gcloud run deploy は、Cloud Run サービスエージェント(手順2)
+# だけでなく、デプロイを実行するアカウント自身にもイメージの読み取り権限を要求する
+gcloud artifacts repositories add-iam-policy-binding analysis-api \
+  --project="$BUILD_PROJECT_ID" --location="$REGION" \
+  --member="serviceAccount:${DEPLOYER_SA}" \
+  --role="roles/artifactregistry.reader"
+
 # ビルド用プロジェクトの Workload Identity プール経由で、このリポジトリの
 # GitHub Actions だけがこのSAを名乗れるようにする(プール・プロバイダーは新設しない)
 BUILD_PROJECT_NUMBER=$(gcloud projects describe "$BUILD_PROJECT_ID" --format='value(projectNumber)')
@@ -175,6 +184,8 @@ gcloud iam service-accounts add-iam-policy-binding "$DEPLOYER_SA" \
   --member="principalSet://iam.googleapis.com/projects/${BUILD_PROJECT_NUMBER}/locations/global/workloadIdentityPools/github-pool/attribute.repository/mxl00474/RepeatingRecoder"
 ```
 
+> イメージの読み取りには2つの権限付与が必要になる。デプロイ時に `analysis-deployer`(本手順)の権限が確認され、コンテナ起動時のイメージ取得には Cloud Run サービスエージェント(手順2)の権限が使われる。付与するのは `analysis-api` リポジトリの読み取り(`roles/artifactregistry.reader`)だけで、ビルド用プロジェクトの他のリソースへの権限は与えない。
+>
 > `--allow-unauthenticated`(未認証の呼び出しを許可し、アプリ側のAPIキーで認証する)を指定してデプロイするため、`roles/run.admin` が必要になる(`roles/run.developer` では IAM ポリシーを設定できない)。組織ポリシーで「ドメイン制限付き共有」が有効な場合は `allUsers` を付与できないため、プロジェクトの組織ポリシーを確認すること。
 
 ## 手順6: GitHub Actions Secrets/Variables の設定
@@ -208,7 +219,7 @@ URL=$(gcloud run services describe repeating-recorder-analysis \
 echo "$URL"
 
 # ヘルスチェック(認証不要)。初回はコールドスタートで数秒かかる
-curl -sS "$URL/healthz"
+curl -sS "$URL/health"
 
 # 解析(手元の音声ファイルで確認)
 API_KEY=$(gcloud secrets versions access latest --secret=analysis-api-key --project="$APP_PROJECT_ID")
@@ -292,12 +303,14 @@ gcloud run services update repeating-recorder-analysis \
 |------|-----------|
 | デプロイ用の認証で `Permission 'iam.serviceAccounts.getAccessToken' denied` | 手順5の `roles/iam.workloadIdentityUser` を確認する(principalSet のプロジェクト番号は**ビルド用**プロジェクトのもの) |
 | デプロイで `PERMISSION_DENIED: Permission 'iam.serviceaccounts.actAs' denied` | 手順5の `roles/iam.serviceAccountUser` が不足している |
-| デプロイで `Revision ... is not ready` / イメージの取得(`artifactregistry.repositories.downloadArtifacts`)が拒否される | 手順2の、実行用プロジェクトの Cloud Run サービスエージェントへの `roles/artifactregistry.reader` 付与を確認する |
+| `gcloud run deploy` が `[analysis-deployer@...] does not have permission to access namespaces instance [...]: Permission 'artifactregistry.repositories.downloadArtifacts' denied on resource '.../repositories/analysis-api'` で失敗する(GitHub Actions のログではSA名が Secret のため `***` と表示される) | デプロイ用SA自身にイメージの読み取り権限がない。手順5の、`analysis-deployer` への `analysis-api` リポジトリの `roles/artifactregistry.reader` 付与を確認する |
+| デプロイで `Revision ... is not ready` / コンテナ起動時のイメージ取得(`artifactregistry.repositories.downloadArtifacts`)が拒否される(エラーの主体が `service-<番号>@serverless-robot-prod...`) | 手順2の、実行用プロジェクトの Cloud Run サービスエージェントへの `roles/artifactregistry.reader` 付与を確認する |
 | デプロイで `Secret ... not found` / 起動時に `ANALYSIS_API_KEY` の検証エラー | 手順3のSecret作成、手順4の `secretAccessor` 付与を確認する |
 | `gcloud builds submit` が `storage.objects.get` で失敗 | `deploy-android.md` 手順2・4のソース転送用バケットの権限を確認する |
 | イメージの push で `artifactregistry.repositories.uploadArtifacts` 拒否 | 手順2の `roles/artifactregistry.writer` 付与を確認する |
 | develop のAPKで切替ボタンが表示されない | `vars.ANALYSIS_API_URL` / `vars.ANALYSIS_GCP_PROJECT_ID` が未設定、または Cloud Build のログに `analysis-api-key is not available` が出ている(「モバイルアプリへの設定」の `secretAccessor` の付与を確認) |
-| アプリで「解析サーバーに接続できませんでした」 | URL(`EXPO_PUBLIC_ANALYSIS_API_URL`)の誤り、またはコールドスタート中のタイムアウト(30秒)。`/healthz` を確認する |
+| アプリで「解析サーバーに接続できませんでした」 | URL(`EXPO_PUBLIC_ANALYSIS_API_URL`)の誤り、またはコールドスタート中のタイムアウト(30秒)。`/health` を確認する |
+| デプロイは成功するが、スモークテストが `curl: (22) The requested URL returned error: 404` で失敗する | ヘルスチェックのパスが `/healthz` になっていないか確認する。Cloud Run では末尾が `z` の1階層パスが予約されている場合があり、アプリに届かず Google 側の 404 が返る。本プロジェクトは `/health` を使う |
 | 401 `UNAUTHORIZED` | アプリに埋め込んだキーと Secret Manager の最新バージョンが一致していない |
 
 > 本書の手順とワークフローは、GCP実環境にアクセスできない環境で作成したため、初回実行時に手順どおりに動くことを確認し、差分があれば本書を更新すること。
