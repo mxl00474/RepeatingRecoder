@@ -23,6 +23,7 @@ RepeatingRecoder/
 │   ├── app.json                 # Expo設定ファイル(アプリ名、権限、Config Plugin等)
 │   ├── eas.json                 # EAS Build(クラウドビルド)のプロファイル設定
 │   ├── plugins/                 # カスタムConfig Plugin(標準のConfig Pluginで足りない場合)
+│   ├── patches/                 # サードパーティライブラリへのパッチ(patch-package。npm ci 後に自動適用。docs/operations/setup.md 参照)
 │   ├── package.json
 │   └── tsconfig.json
 │   # ios/ / android/ はコミットしない(Expo管理下・Continuous Native Generation。
