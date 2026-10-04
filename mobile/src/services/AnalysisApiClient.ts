@@ -5,6 +5,7 @@ import type {
 } from '../types/AudioAnalysis';
 import { AnalysisError, type AnalysisErrorCode } from '../types/AnalysisError';
 import { decodeBase64 } from './base64';
+import { xhrFetch } from './xhrFetch';
 
 /** 解析APIの接続設定(ビルド時の環境変数から作る。App.tsx 参照)。 */
 export interface AnalysisApiConfig {
@@ -59,7 +60,10 @@ export class AnalysisApiClient implements AnalysisApi {
 
   constructor(
     private readonly config: AnalysisApiConfig,
-    private readonly fetchFn: FetchFn = (input, init) => fetch(input, init)
+    // グローバルの fetch(Expo SDK 57 では expo/fetch)は React Native 形式の
+    // ファイルを FormData で送れないため、ネイティブ通信の XMLHttpRequest を使う
+    // (xhrFetch.ts 参照)
+    private readonly fetchFn: FetchFn = xhrFetch
   ) {
     this.timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   }

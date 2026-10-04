@@ -311,7 +311,7 @@ interface AnalyzeOptions {
 - React Native(Hermes)の型定義に `atob` がないため、base64 のデコードは専用の純粋関数(`services/base64.ts`)で行う
 - 表示方式(`follow` / `fit`)に応じた `AnalyzeOptions` と、環境変数からの接続設定の生成は `services/analysisConfig.ts` に集約する(`SPECTROGRAM_RENDER_MODE` 定数もここに置く)
 
-**依存関係**: `fetch`(React Native標準)。APIのURL・キーはビルド時の環境変数(`EXPO_PUBLIC_ANALYSIS_API_URL` / `EXPO_PUBLIC_ANALYSIS_API_KEY`)。未設定の場合、音響分析機能のUIは表示しない
+**依存関係**: `XMLHttpRequest`(React Native のネイティブ通信。`fetch` 互換の `xhrFetch` 経由)。Expo SDK 57 はグローバルの `fetch` を `expo/fetch` に置き換えるが、`expo/fetch` は React Native 形式のファイル(`FormData` の `{ uri, name, type }`)を送れず、送信前に `Unsupported FormDataPart implementation` で失敗するため使わない。`XMLHttpRequest` はファイルをJSのメモリに読み込まずにネイティブ側で読み出して送る。APIのURL・キーはビルド時の環境変数(`EXPO_PUBLIC_ANALYSIS_API_URL` / `EXPO_PUBLIC_ANALYSIS_API_KEY`)。未設定の場合、音響分析機能のUIは表示しない
 
 ### AppSettingsStore(サービス、音響分析機能)
 

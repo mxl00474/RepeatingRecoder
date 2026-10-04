@@ -58,7 +58,28 @@ npm ci
 
 - ルートの`npm install`により、コミット前に自動でLint/型チェックを実行するGitフック(`.husky/pre-commit`)がセットアップされます
 - `mobile/`配下では、`package-lock.json`を書き換えない`npm ci`を使用してください(新しいパッケージを追加するときのみ`npm install <pkg>`、React Native/Expoパッケージの場合は`npx expo install <pkg>`を使用。詳細は`docs/design/development-guidelines.md`参照)
+- `npm ci`の最後に`patch-package`が実行され、`Applying patches...`の後に各パッチの適用結果が表示されます(次項「サードパーティライブラリへのパッチ」)
+- `git pull`等で`mobile/package.json` / `mobile/package-lock.json` / `mobile/patches/`に変更が入ったときは、`npm ci`を再実行してください。`node_modules`は自動では更新されません
 - バックエンドのセットアップは次節「バックエンド(音響分析API)のセットアップ」を参照してください
+
+### サードパーティライブラリへのパッチ
+
+Expo SDK が指定するバージョンのライブラリに不具合があり、修正版に上げられないものは、`patch-package`で上流の修正を当てています。パッチは`mobile/patches/`にあり、`npm ci`の後(`postinstall`)に自動で適用されます。ローカル・CI(`mobile-ci.yml`)・Cloud Build(`npm ci`ステップ)のいずれでも同じように適用されます。
+
+| パッチ | 対象 | 内容 | 削除できる条件 |
+|-------|------|------|--------------|
+| `@shopify+react-native-skia+2.6.2.patch` | `@shopify/react-native-skia` 2.6.2(Expo SDK 57 の指定バージョン) | 動画読み込み用のモジュール(`useVideoLoading`)が、読み込まれた時点で`react-native-reanimated`を呼び出していた。本アプリは Reanimated を使わない(Skia では任意の依存)ため、`import ... from '@shopify/react-native-skia'`だけで起動時に`react-native-reanimated is not installed!`で落ちていた。呼び出しを動画を実際に読み込むときまで遅らせる(上流の 2.10 系と同じ修正) | Expo SDK の更新で Skia が 2.10 以降になったとき |
+
+- パッチはJSのみの変更なので、適用・削除にdevelopment buildの作り直しは不要です(Metroを`--clear`付きで再起動するだけで反映されます)
+- ライブラリのバージョンを上げたら、パッチを必ず見直してください。パッチファイル名のバージョンと合わないと`npm ci`の最後に警告(`patch file version mismatch`)が出ます。修正箇所のコードが変わっている場合は適用自体が失敗し、`npm ci`がエラーになります。上げた先で修正済みならパッチファイルを削除し、未修正ならパッチを作り直します:
+
+```bash
+cd mobile
+# node_modules/<パッケージ>/ 配下のファイルを直接修正した後に実行する
+npx patch-package @shopify/react-native-skia
+```
+
+パッチを当てるときのルールは`docs/design/development-guidelines.md`「サードパーティライブラリへのパッチ」を参照してください。
 
 ---
 
@@ -299,6 +320,9 @@ pytest --cov=src --cov-fail-under=80       # カバレッジ80%未満で失敗 (
 | Expo Goでアプリを開くとクラッシュする、または録音機能が動かない | 本アプリは`expo-audio`等のカスタムネイティブモジュールを使用しており、Expo Goでは動作しない。development build(dev client)を実機/エミュレータにインストールして動作確認すること(上記「実機/エミュレータでの動作確認」参照) |
 | `npx expo run:android`が`android.package`未設定でエラーになる | `mobile/app.json`の`expo.android.package`に逆ドメイン形式のパッケージ名が設定されているか確認する |
 | Metroの起動後、ファイル変更を保存しても実機に反映されない(Fast Refreshが効かない) | Metroを一度停止し、`npx expo start --clear`でキャッシュをクリアして再起動する。それでも解決しない場合はdevelopment buildの再インストールを試す |
+| Metroのバンドルが`Unable to resolve "<パッケージ名>" from "src/..."`で失敗する | `mobile/node_modules`が古く、`package.json`に追加されたパッケージが入っていない。`git pull`後に`npm ci`を実行していない場合に起きる。`cd mobile && npm ci`の後、`npx expo start --dev-client --clear`で再起動する(development buildの作り直しでは解決しない) |
+| アプリ起動時に赤い画面で`react-native-reanimated is not installed!`と表示される | Skia へのパッチ(「サードパーティライブラリへのパッチ」)が当たっていない。`cd mobile && npm ci`を実行し、出力の`Applying patches...`の後に`@shopify/react-native-skia@2.6.2 ✔`が出ることを確認してから、`npx expo start --dev-client --clear`で再起動する |
+| `npm ci`の最後に`patch-package`がエラー(`Failed to apply patch`)や警告(`patch file version mismatch`)を出す | パッチ対象のライブラリのバージョンが変わった。「サードパーティライブラリへのパッチ」の手順で、パッチを削除するか作り直す |
 | `npm ci`が`package-lock.json`とpackage.jsonの不一致でエラーになる | 新しいパッケージを追加した際に`npm install`ではなく`npm ci`を使ってしまった等、`package-lock.json`が意図せず古い/不整合な状態になっている可能性がある。`docs/design/development-guidelines.md`の「`npm ci` vs `npm install`の使い分け」を参照し、React Native/Expo関連パッケージは`npx expo install`を使う |
 | Git commit時にHuskyのpre-commitフックがエラーで止まる | エラーメッセージに従い、Lintエラー・型エラーを修正してから再度コミットする。フックをスキップする(`--no-verify`)運用は行わない |
 | Android実機がMetroに接続できない(development build自体は起動する) | `adb devices`で端末が認識されているか確認する。USB接続の場合は`adb reverse tcp:8081 tcp:8081`でポートフォワーディングを試す。Wi-Fi接続の場合はPCと端末が同一ネットワーク上にあるか確認する |
