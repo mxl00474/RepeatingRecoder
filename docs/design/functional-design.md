@@ -291,7 +291,7 @@ class AnalysisController {
 **責務**:
 - 解析API(`POST /api/v1/analysis`)の呼び出し、レスポンスの検証と `AudioAnalysis` への変換(base64 → `Uint8Array`)
 - HTTPエラー・通信エラー・タイムアウト(30秒)を `AnalysisError` に変換
-- アプリ起動時のウォームアップ(`GET /healthz`、失敗は無視)
+- アプリ起動時のウォームアップ(`GET /health`、失敗は無視)
 
 **インターフェース**:
 ```typescript
@@ -619,9 +619,11 @@ stateDiagram-v2
 | 422 | `AUDIO_TOO_LONG` / `AUDIO_TOO_SHORT` | 120秒超 / 0.1秒未満 |
 | 500 | `INTERNAL_ERROR` | 想定外のエラー |
 
-### `GET /healthz`
+### `GET /health`
 
 200 `{"status": "ok"}`。認証不要。アプリ起動時のウォームアップ用。
+
+> 一般的な `/healthz` は使わない。Cloud Run では末尾が `z` の1階層パスが予約されている場合があり、リクエストがアプリに届かず Google 側の 404 が返るため(公式ドキュメントの既知の問題でも、このようなパスは避けるよう推奨されている)。
 
 ## アルゴリズム設計: スペクトログラム生成(バックエンド)
 

@@ -61,8 +61,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
         return await call_next(request)
 
-    @app.get("/healthz", response_model=HealthResponse)
-    async def healthz() -> HealthResponse:
+    # `/healthz` は Cloud Run の予約パス(末尾が z の1階層パス)と衝突し、
+    # アプリに届く前に Google 側の 404 が返るため使わない
+    @app.get("/health", response_model=HealthResponse)
+    async def health() -> HealthResponse:
         """ヘルスチェック・ウォームアップ用(認証不要)."""
         return HealthResponse()
 

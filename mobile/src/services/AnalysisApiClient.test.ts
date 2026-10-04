@@ -238,13 +238,13 @@ describe('AnalysisApiClient', () => {
   });
 
   describe('warmUp', () => {
-    it('正常系: /healthz を呼び、失敗しても例外を投げない', async () => {
+    it('正常系: /health を呼び、失敗しても例外を投げない', async () => {
       const fetchFn = vi.fn().mockRejectedValue(new Error('offline'));
       const client = new AnalysisApiClient(CONFIG, fetchFn);
 
       expect(() => client.warmUp()).not.toThrow();
       await Promise.resolve();
-      expect(fetchFn).toHaveBeenCalledWith('https://api.example.com/healthz');
+      expect(fetchFn).toHaveBeenCalledWith('https://api.example.com/health');
     });
   });
 });

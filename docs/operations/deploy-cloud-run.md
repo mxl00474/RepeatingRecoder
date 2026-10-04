@@ -36,7 +36,7 @@ GitHub Actions (develop へ push)
   │     └─ gcloud run deploy repeating-recorder-analysis(repeatingrecorder-dev)
   │           ├─ イメージの読み取り権限を確認: analysis-deployer / Cloud Run サービスエージェント(analysis-api の reader)
   │           └─ 実行SA: analysis-api-runtime / Secret: analysis-api-key → ANALYSIS_API_KEY
-  └─ GET /healthz でスモークテスト
+  └─ GET /health でスモークテスト
 ```
 
 ## 前提条件
@@ -219,7 +219,7 @@ URL=$(gcloud run services describe repeating-recorder-analysis \
 echo "$URL"
 
 # ヘルスチェック(認証不要)。初回はコールドスタートで数秒かかる
-curl -sS "$URL/healthz"
+curl -sS "$URL/health"
 
 # 解析(手元の音声ファイルで確認)
 API_KEY=$(gcloud secrets versions access latest --secret=analysis-api-key --project="$APP_PROJECT_ID")
@@ -309,7 +309,8 @@ gcloud run services update repeating-recorder-analysis \
 | `gcloud builds submit` が `storage.objects.get` で失敗 | `deploy-android.md` 手順2・4のソース転送用バケットの権限を確認する |
 | イメージの push で `artifactregistry.repositories.uploadArtifacts` 拒否 | 手順2の `roles/artifactregistry.writer` 付与を確認する |
 | develop のAPKで切替ボタンが表示されない | `vars.ANALYSIS_API_URL` / `vars.ANALYSIS_GCP_PROJECT_ID` が未設定、または Cloud Build のログに `analysis-api-key is not available` が出ている(「モバイルアプリへの設定」の `secretAccessor` の付与を確認) |
-| アプリで「解析サーバーに接続できませんでした」 | URL(`EXPO_PUBLIC_ANALYSIS_API_URL`)の誤り、またはコールドスタート中のタイムアウト(30秒)。`/healthz` を確認する |
+| アプリで「解析サーバーに接続できませんでした」 | URL(`EXPO_PUBLIC_ANALYSIS_API_URL`)の誤り、またはコールドスタート中のタイムアウト(30秒)。`/health` を確認する |
+| デプロイは成功するが、スモークテストが `curl: (22) The requested URL returned error: 404` で失敗する | ヘルスチェックのパスが `/healthz` になっていないか確認する。Cloud Run では末尾が `z` の1階層パスが予約されている場合があり、アプリに届かず Google 側の 404 が返る。本プロジェクトは `/health` を使う |
 | 401 `UNAUTHORIZED` | アプリに埋め込んだキーと Secret Manager の最新バージョンが一致していない |
 
 > 本書の手順とワークフローは、GCP実環境にアクセスできない環境で作成したため、初回実行時に手順どおりに動くことを確認し、差分があれば本書を更新すること。
