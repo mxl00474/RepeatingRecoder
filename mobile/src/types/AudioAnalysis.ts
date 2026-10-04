@@ -20,12 +20,28 @@ export interface SpectrogramData {
   values: Uint8Array;
 }
 
+/** フォルマント1本分の時系列(Hz)。無声・無音区間は null。 */
+export type FormantValues = (number | null)[];
+
 /**
- * 音響分析結果(メモリ上のみに保持し、永続化しない)。
+ * 解析APIが返す F1/F2/F3 の時系列。
  *
- * Phase 2 でフォルマントの時系列(`formants`)を追加する。
+ * `i` 番目の値の時刻は `startMs + i * timeStepMs`。
  */
+export interface FormantTrack {
+  /** フレーム間隔(ミリ秒、10)。 */
+  timeStepMs: number;
+  /** 先頭フレームの時刻(ミリ秒)。 */
+  startMs: number;
+  f1: FormantValues;
+  f2: FormantValues;
+  f3: FormantValues;
+}
+
+/** 音響分析結果(メモリ上のみに保持し、永続化しない)。 */
 export interface AudioAnalysis {
   durationMs: number;
   spectrogram: SpectrogramData;
+  /** フォルマントを要求しなかった場合・古いAPIの場合は null。 */
+  formants: FormantTrack | null;
 }

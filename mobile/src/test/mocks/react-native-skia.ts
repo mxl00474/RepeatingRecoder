@@ -23,6 +23,7 @@ export const Image = makeHostComponent('SkiaImage');
 export const Line = makeHostComponent('SkiaLine');
 export const Rect = makeHostComponent('SkiaRect');
 export const Group = makeHostComponent('Group');
+export const Path = makeHostComponent('SkiaPath');
 
 export enum AlphaType {
   Unknown = 0,

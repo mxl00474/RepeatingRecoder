@@ -2,11 +2,11 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import * as React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
 import { ActivityIndicator } from 'react-native';
-import { Image, Line, Skia } from '@shopify/react-native-skia';
+import { Image, Line, Path, Skia } from '@shopify/react-native-skia';
 import { SpectrogramView } from './SpectrogramView';
 import type { AnalysisState } from '../types/AnalysisState';
 import { AnalysisError } from '../types/AnalysisError';
-import type { AudioAnalysis } from '../types/AudioAnalysis';
+import type { AudioAnalysis, FormantTrack } from '../types/AudioAnalysis';
 
 /** 60秒・10ms間隔(6000列)× 4行のスペクトログラム。 */
 function analysis(timeFrames = 6000): AudioAnalysis {
@@ -22,6 +22,7 @@ function analysis(timeFrames = 6000): AudioAnalysis {
       dbFloor: -80,
       values: new Uint8Array(timeFrames * 4),
     },
+    formants: null,
   };
 }
 
@@ -209,5 +210,156 @@ describe('SpectrogramView', () => {
     layout(renderer);
 
     expect(renderer.root.findAllByType(Image).length).toBe(5);
+  });
+
+  describe('フォルマント', () => {
+    /** 29〜32秒に F1=500Hz・F2=1500Hz の母音、F3 は推定なし。30.5秒以降は無声。 */
+    function withFormants(): AnalysisState {
+      const frames = 6000;
+      const voiced = (hz: number) =>
+        Array.from({ length: frames }, (_, i) =>
+          i >= 2900 && i < 3050 ? hz : null
+        );
+      const formants: FormantTrack = {
+        timeStepMs: 10,
+        startMs: 0,
+        f1: voiced(500),
+        f2: voiced(1500),
+        f3: Array.from({ length: frames }, () => null),
+      };
+      return {
+        status: 'ready',
+        analysis: { ...analysis(frames), formants },
+        error: null,
+      };
+    }
+
+    it('正常系: F1/F2 を白・黒縁の線で重ね、推定のない F3 は描かない', () => {
+      const { renderer } = render({
+        state: withFormants(),
+        showFormants: true,
+      });
+      layout(renderer);
+
+      // 黒縁 + 白線 × F1/F2
+      const paths = renderer.root.findAllByType(Path);
+      expect(paths).toHaveLength(4);
+      expect(paths.map((p) => p.props.color)).toContain('#ffffff');
+      expect(paths[0].props.path).toMatch(/^M/);
+      expect(paths[0].props.style).toBe('stroke');
+    });
+
+    it('正常系: 再生位置の F1/F2 の値を右端のラベルに表示する(null の F3 は出さない)', () => {
+      const { renderer } = render({
+        state: withFormants(),
+        showFormants: true,
+      });
+      layout(renderer);
+
+      const label = (key: string) =>
+        renderer.root.findAllByProps({ testID: `formant-readout-${key}` });
+      expect(label('f1')[0].props.children).toBe('F1 500Hz');
+      expect(label('f2')[0].props.children).toBe('F2 1500Hz');
+      expect(label('f3')).toHaveLength(0);
+    });
+
+    it('正常系: 無声区間ではラベルを出さない', () => {
+      const { renderer } = render({
+        state: withFormants(),
+        showFormants: true,
+        positionMs: 40_000,
+      });
+      layout(renderer);
+
+      expect(
+        renderer.root.findAll((node) =>
+          String(node.props.testID ?? '').startsWith('formant-readout-')
+        )
+      ).toHaveLength(0);
+    });
+
+    it('正常系: showFormants が false なら線もラベルも描かない', () => {
+      const { renderer } = render({
+        state: withFormants(),
+        showFormants: false,
+      });
+      layout(renderer);
+
+      expect(renderer.root.findAllByType(Path)).toHaveLength(0);
+      expect(
+        renderer.root.findAllByProps({ testID: 'formant-readout-f1' })
+      ).toHaveLength(0);
+    });
+
+    it('正常系: フォルマントのない解析結果(formants: null)でもスペクトログラムは表示する', () => {
+      const { renderer } = render({ showFormants: true });
+      layout(renderer);
+
+      expect(renderer.root.findAllByType(Path)).toHaveLength(0);
+      expect(renderer.root.findAllByType(Image).length).toBeGreaterThan(0);
+    });
+  });
+
+  describe('表示オプション', () => {
+    function options() {
+      return {
+        idPrefix: 'practice-',
+        showFormants: true,
+        onToggleFormants: vi.fn(),
+        frequencyScale: 'log' as const,
+        onToggleFrequencyScale: vi.fn(),
+      };
+    }
+
+    function press(renderer: TestRenderer.ReactTestRenderer, testID: string) {
+      act(() => {
+        renderer.root.findAllByProps({ testID })[0].props.onPress();
+      });
+    }
+
+    it('正常系: フォルマントの ON/OFF と周波数軸の切替ボタンを表示し、押すと通知する', () => {
+      const opts = options();
+      const { renderer } = render({ options: opts });
+
+      press(renderer, 'practice-formant-toggle');
+      press(renderer, 'practice-frequency-scale-toggle');
+
+      expect(opts.onToggleFormants).toHaveBeenCalledTimes(1);
+      expect(opts.onToggleFrequencyScale).toHaveBeenCalledTimes(1);
+      const toggle = renderer.root.findAllByProps({
+        testID: 'practice-formant-toggle',
+      })[0];
+      expect(toggle.props.accessibilityState).toEqual({ checked: true });
+      expect(
+        renderer.root.findAll((node) => node.props.children === '対数').length
+      ).toBeGreaterThan(0);
+    });
+
+    it('正常系: 線形軸の場合は「線形」と表示し、解析中・失敗時も切り替えられる', () => {
+      const { renderer } = render({
+        options: {
+          ...options(),
+          frequencyScale: 'linear',
+          showFormants: false,
+        },
+        state: { status: 'loading', analysis: null, error: null },
+      });
+
+      expect(
+        renderer.root.findAll((node) => node.props.children === '線形').length
+      ).toBeGreaterThan(0);
+      expect(
+        renderer.root.findAllByProps({ testID: 'practice-formant-toggle' })[0]
+          .props.accessibilityState
+      ).toEqual({ checked: false });
+    });
+
+    it('境界値: 音声がない場合は切替ボタンを出さない', () => {
+      const { renderer } = render({ options: options(), hasContent: false });
+
+      expect(
+        renderer.root.findAllByProps({ testID: 'practice-formant-toggle' })
+      ).toHaveLength(0);
+    });
   });
 });

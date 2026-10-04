@@ -46,6 +46,10 @@ function spectrogramProps(
     onChangeWindow: vi.fn(),
     renderMode: 'follow',
     onRetry: vi.fn(),
+    showFormants: true,
+    onToggleFormants: vi.fn(),
+    frequencyScale: 'log',
+    onToggleFrequencyScale: vi.fn(),
     ...overrides,
   };
 }

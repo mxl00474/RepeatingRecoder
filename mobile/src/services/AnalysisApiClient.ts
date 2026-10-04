@@ -1,5 +1,7 @@
 import type {
   AudioAnalysis,
+  FormantTrack,
+  FormantValues,
   FrequencyScale,
   SpectrogramData,
 } from '../types/AudioAnalysis';
@@ -34,6 +36,9 @@ export interface AnalysisApi {
 type FetchFn = (input: string, init?: RequestInit) => Promise<Response>;
 
 const DEFAULT_TIMEOUT_MS = 30_000;
+
+/** 解析APIに要求する解析結果(スペクトログラムとフォルマント)。 */
+const ANALYSIS_FEATURES = 'spectrogram,formants';
 
 const MIME_TYPE_BY_EXTENSION: Record<string, string> = {
   m4a: 'audio/mp4',
@@ -81,7 +86,7 @@ export class AnalysisApiClient implements AnalysisApi {
       name: fileNameOf(fileUri),
       type: mimeTypeOf(fileUri),
     });
-    body.append('features', 'spectrogram');
+    body.append('features', ANALYSIS_FEATURES);
     body.append('frequencyScale', options.frequencyScale);
     if (options.maxTimeFrames !== undefined) {
       body.append('maxTimeFrames', String(options.maxTimeFrames));
@@ -212,7 +217,49 @@ export function parseAnalysisResponse(json: unknown): AudioAnalysis {
   if (values.length !== spectrogram.freqBins * spectrogram.timeFrames) {
     throw invalid('data length does not match freqBins * timeFrames');
   }
-  return { durationMs: json.durationMs, spectrogram };
+  return {
+    durationMs: json.durationMs,
+    spectrogram,
+    formants: parseFormants(json.formants, invalid),
+  };
+}
+
+/**
+ * フォルマントの時系列を検証する。null・未指定(古いAPI)の場合は null。
+ */
+function parseFormants(
+  value: unknown,
+  invalid: (reason: string) => AnalysisError
+): FormantTrack | null {
+  if (value === null || value === undefined) return null;
+  if (!isRecord(value)) throw invalid('formants');
+  const { timeStepMs, startMs } = value;
+  if (
+    typeof timeStepMs !== 'number' ||
+    !Number.isFinite(timeStepMs) ||
+    timeStepMs <= 0
+  ) {
+    throw invalid('formants.timeStepMs');
+  }
+  if (typeof startMs !== 'number' || !Number.isFinite(startMs)) {
+    throw invalid('formants.startMs');
+  }
+  const f1 = toFormantValues(value.f1);
+  const f2 = toFormantValues(value.f2);
+  const f3 = toFormantValues(value.f3);
+  if (!f1 || !f2 || !f3) throw invalid('formants values');
+  if (f1.length !== f2.length || f1.length !== f3.length) {
+    throw invalid('formants length mismatch');
+  }
+  return { timeStepMs, startMs, f1, f2, f3 };
+}
+
+function toFormantValues(value: unknown): FormantValues | null {
+  if (!Array.isArray(value)) return null;
+  const valid = value.every(
+    (v) => v === null || (typeof v === 'number' && Number.isFinite(v))
+  );
+  return valid ? (value as FormantValues) : null;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

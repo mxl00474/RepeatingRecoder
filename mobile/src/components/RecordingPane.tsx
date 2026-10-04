@@ -95,6 +95,14 @@ export function RecordingPane({
               status === 'recording' ? '録音停止後に表示します' : undefined
             }
             onRetry={spectrogram.onRetry}
+            showFormants={spectrogram.showFormants}
+            options={{
+              idPrefix: 'recording-',
+              showFormants: spectrogram.showFormants,
+              onToggleFormants: spectrogram.onToggleFormants,
+              frequencyScale: spectrogram.frequencyScale,
+              onToggleFrequencyScale: spectrogram.onToggleFrequencyScale,
+            }}
           />
         ) : (
           <WaveformView

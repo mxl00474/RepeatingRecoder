@@ -78,6 +78,14 @@ export function PracticePane(props: PracticePaneProps) {
             hasContent={props.durationMs > 0}
             onSeek={props.onSeek}
             onRetry={spectrogram.onRetry}
+            showFormants={spectrogram.showFormants}
+            options={{
+              idPrefix: 'practice-',
+              showFormants: spectrogram.showFormants,
+              onToggleFormants: spectrogram.onToggleFormants,
+              frequencyScale: spectrogram.frequencyScale,
+              onToggleFrequencyScale: spectrogram.onToggleFrequencyScale,
+            }}
           />
         ) : (
           <WaveformView

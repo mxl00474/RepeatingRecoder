@@ -18,12 +18,14 @@ function memoryFile(initial: string | null = null) {
 }
 
 describe('parseAppSettings', () => {
-  it('正常系: ファイルがない場合は既定値(両ペイン波形・同意なし・3秒)', () => {
+  it('正常系: ファイルがない場合は既定値(両ペイン波形・同意なし・3秒・フォルマント表示・対数軸)', () => {
     expect(parseAppSettings(null)).toEqual(DEFAULT_APP_SETTINGS);
     expect(DEFAULT_APP_SETTINGS).toEqual({
       analysisConsent: false,
       displayModes: { practice: 'waveform', recording: 'waveform' },
       spectrogramWindowSeconds: 3,
+      showFormants: true,
+      frequencyScale: 'log',
     });
   });
 
@@ -33,11 +35,30 @@ describe('parseAppSettings', () => {
       analysisConsent: true,
       displayModes: { practice: 'waveform', recording: 'spectrogram' },
       spectrogramWindowSeconds: null,
+      showFormants: false,
+      frequencyScale: 'linear',
     });
     expect(parseAppSettings(text)).toEqual({
       analysisConsent: true,
       displayModes: { practice: 'waveform', recording: 'spectrogram' },
       spectrogramWindowSeconds: null,
+      showFormants: false,
+      frequencyScale: 'linear',
+    });
+  });
+
+  it('正常系: フォルマント関連の項目がない設定(Phase 1 で保存)は、その項目を既定値で補う', () => {
+    const text = JSON.stringify({
+      version: 1,
+      analysisConsent: true,
+      displayModes: { practice: 'spectrogram', recording: 'waveform' },
+      spectrogramWindowSeconds: 10,
+    });
+    expect(parseAppSettings(text)).toMatchObject({
+      analysisConsent: true,
+      spectrogramWindowSeconds: 10,
+      showFormants: true,
+      frequencyScale: 'log',
     });
   });
 
@@ -53,11 +74,15 @@ describe('parseAppSettings', () => {
       analysisConsent: 'yes',
       displayModes: { practice: 'spectrogram', recording: 'heatmap' },
       spectrogramWindowSeconds: 5,
+      showFormants: 'no',
+      frequencyScale: 'mel',
     });
     expect(parseAppSettings(text)).toEqual({
       analysisConsent: false,
       displayModes: { practice: 'spectrogram', recording: 'waveform' },
       spectrogramWindowSeconds: 3,
+      showFormants: true,
+      frequencyScale: 'log',
     });
   });
 });
@@ -73,6 +98,8 @@ describe('AppSettingsStore', () => {
         recording: 'waveform' as const,
       },
       spectrogramWindowSeconds: 10 as const,
+      showFormants: false,
+      frequencyScale: 'linear' as const,
     };
 
     // When: 実行
