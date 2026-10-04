@@ -1,17 +1,20 @@
 # ローカル環境構築・デバッグ手順書
 
-> 本書は、モバイルアプリ(`mobile/`)をローカル環境(自分のPC)でビルド・実行・デバッグするための手順をまとめたものです。
+> 本書は、モバイルアプリ(`mobile/`)と音響分析API(`backend/`)をローカル環境(自分のPC)でビルド・実行・デバッグするための手順をまとめたものです。
 > Androidのネイティブビルドを**クラウド(Google Cloud Build)で構築するためのインフラ手順**は
-> `docs/operations/deploy-android.md` を参照してください。本書はそちらとは役割が異なり、
+> `docs/operations/deploy-android.md` を、音響分析APIの**Cloud Runへのデプロイ手順**は
+> `docs/operations/deploy-cloud-run.md` を参照してください。本書はそちらとは役割が異なり、
 > 「開発者が自分のマシンで今日から開発を始める」ためのドキュメントです。
 
 ## 概要
 
 | 項目 | 内容 |
 |------|------|
-| 対象 | モバイルアプリ(`mobile/`、React Native + Expo管理下) |
-| 対象外 | バックエンド(`backend/`)。`docs/design/architecture.md`の通りMVPスコープには含まれておらず、`backend/`にはDockerfileのみが存在しアプリケーションコード自体が未着手のため、本書には手順を記載していません |
+| 対象 | モバイルアプリ(`mobile/`、React Native + Expo管理下)、音響分析API(`backend/`、Python + FastAPI。音響分析機能のスペクトログラム表示で使用) |
+| 対象外 | Cloud Run・GCPリソースの構築とデプロイ(`docs/operations/deploy-cloud-run.md`を参照) |
 | 前提知識 | `docs/design/architecture.md`(技術スタック・開発方式)、`docs/design/repository-structure.md`(ディレクトリ構造) |
+
+> 📌 コア機能(練習音声の再生・録音・比較再生・波形表示)はバックエンドを使いません。音響分析機能(スペクトログラム表示)を開発・確認しない場合は、「バックエンド(音響分析API)のセットアップ」の節は省略できます。解析APIの接続設定が未設定のアプリは、音響分析機能の切替ボタンを表示せずに動作します。
 
 ---
 
@@ -25,6 +28,7 @@
 | npm | Node.js同梱のもの | `npm --version` | パッケージ管理 |
 | Git | 任意の比較的新しいバージョン | `git --version` | リポジトリのクローン・ブランチ管理 |
 | Watchman(推奨、macOS/Linux) | 任意 | `watchman --version` | Metroのファイル監視を高速化する(未インストールでも動作するが、大規模プロジェクトでは推奨) |
+| Python(バックエンドを扱う場合) | 3.12系 | `python3.12 --version` | 音響分析API(`backend/`)の実行・テスト。CIも`python-version: '3.12'`で実行している(`.github/workflows/backend-ci.yml`)。Dockerイメージも`python:3.12-slim` |
 
 実機/エミュレータでの動作確認を行う場合は、加えて以下が必要です(いずれか、または両方):
 
@@ -54,6 +58,101 @@ npm ci
 
 - ルートの`npm install`により、コミット前に自動でLint/型チェックを実行するGitフック(`.husky/pre-commit`)がセットアップされます
 - `mobile/`配下では、`package-lock.json`を書き換えない`npm ci`を使用してください(新しいパッケージを追加するときのみ`npm install <pkg>`、React Native/Expoパッケージの場合は`npx expo install <pkg>`を使用。詳細は`docs/design/development-guidelines.md`参照)
+- バックエンドのセットアップは次節「バックエンド(音響分析API)のセットアップ」を参照してください
+
+---
+
+## バックエンド(音響分析API)のセットアップ
+
+`backend/`は、録音音声を受け取ってスペクトログラムを返すステートレスなAPI(FastAPI、データベースなし)です。本番はCloud Run上で動作しますが、ローカルでも同じコードをuvicornで起動できます。API仕様は`docs/design/functional-design.md`「API設計」を参照してください。
+
+### 1. 仮想環境の作成と依存関係のインストール
+
+```bash
+cd backend
+
+# 仮想環境を作成して有効化 (.venv/ は backend/.gitignore で除外済み)
+python3.12 -m venv .venv
+source .venv/bin/activate        # Windows (PowerShell) の場合: .venv\Scripts\Activate.ps1
+
+# 本番用 + 開発・テスト用の依存関係をインストール
+pip install --upgrade pip
+pip install -r requirements.txt -r requirements-dev.txt
+```
+
+- `requirements.txt`は本番用(FastAPI・librosa・PyAV等)、`requirements-dev.txt`は開発・テスト用(pytest・ruff・mypy等)です。どちらも`==`でバージョンを固定しています
+- 音声のデコードに使うPyAV(`av`)のwheelにはFFmpegが同梱されているため、**FFmpegを別途インストールする必要はありません**
+- 以降の`backend/`での作業は、仮想環境を有効化した状態(`source .venv/bin/activate`)で行ってください
+
+### 2. APIキーの設定
+
+解析APIは`X-API-Key`ヘッダーによるAPIキー認証を行います。キーは環境変数`ANALYSIS_API_KEY`から読み込まれ、**未設定の場合は起動時にエラーになります**(`backend/src/config.py`)。ローカルでは任意の文字列でかまいません。
+
+起動のたびにコマンドで指定するか、`backend/.env`に記載します(`backend/.gitignore`で除外済み。コミットしない)。
+
+```bash
+# backend/.env (uvicorn を backend/ で起動したときに読み込まれる)
+ANALYSIS_API_KEY=local-key
+```
+
+その他の設定(すべて省略可、接頭辞`ANALYSIS_`):
+
+| 環境変数 | 既定値 | 内容 |
+|---------|-------|------|
+| `ANALYSIS_API_KEY` | (必須) | APIキー |
+| `ANALYSIS_MAX_UPLOAD_BYTES` | `20971520`(20MB) | アップロードできる音声ファイルの最大サイズ |
+| `ANALYSIS_MAX_DURATION_SECONDS` | `120.0` | 解析できる音声の最大長(秒) |
+| `ANALYSIS_MIN_DURATION_SECONDS` | `0.1` | 解析できる音声の最小長(秒) |
+
+> ⚠️ ローカル用のキーに、Cloud Run(Secret Manager)の本番・dev環境のAPIキーを流用しないでください。
+
+### 3. APIの起動
+
+```bash
+cd backend
+source .venv/bin/activate
+
+# backend/.env を作成していない場合は先頭に ANALYSIS_API_KEY=local-key を付ける
+ANALYSIS_API_KEY=local-key uvicorn main:app --reload --host 0.0.0.0 --port 8080
+```
+
+- `--reload`: ソースコードを保存すると自動で再起動します
+- `--host 0.0.0.0`: 同じネットワーク上の実機から接続するために必要です(PC上でのみ確認する場合は省略可)
+- 起動時に解析処理のウォームアップを1回実行するため、`Application startup complete.`が表示されるまで数秒かかります
+- 自動生成のAPIドキュメント(Swagger UI)を`http://localhost:8080/docs`で確認できます
+
+### 4. 動作確認
+
+```bash
+# ヘルスチェック → {"status":"ok"}
+curl http://localhost:8080/health
+
+# 解析 → スペクトログラムを含むJSON (HTTP 200)
+curl -sS --compressed -o /tmp/result.json -w "HTTP %{http_code}\n" \
+  -H "X-API-Key: local-key" \
+  -F "file=@voice.m4a;type=audio/mp4" \
+  http://localhost:8080/api/v1/analysis
+```
+
+- `voice.m4a`は手元の音声ファイル(アプリで録音したもの等)に置き換えてください。`-F`の値は必ず`@`で始めます
+- `X-API-Key`を付けない、または値が誤っている場合は`401 UNAUTHORIZED`が返ります
+- レスポンスのスペクトログラムを画像で確認したい場合は、`backend/scripts/view_spectrogram.py`を使います(使い方は`backend/scripts/README.md`)
+
+### 5. モバイルアプリからローカルのAPIに接続する
+
+モバイルアプリは、ビルド時の環境変数で解析APIの接続先を決めます。`mobile/.env.local`を作成して以下を記載してください(`.gitignore`で除外済み。コミットしない)。
+
+```bash
+# mobile/.env.local
+EXPO_PUBLIC_ANALYSIS_API_URL=http://<PCのLAN IP>:8080   # 末尾の / なし
+EXPO_PUBLIC_ANALYSIS_API_KEY=local-key                   # backend の ANALYSIS_API_KEY と同じ値
+```
+
+- URL・キーの**どちらかが未設定の場合、音響分析機能は無効になり、切替ボタンが表示されません**(`mobile/src/services/analysisConfig.ts`)
+- `.env.local`を作成・変更したら、Metro(`npm run dev:client`)を再起動してください。`EXPO_PUBLIC_*`はバンドル時に埋め込まれるため、再起動しないと反映されません。反映されない場合は`npx expo start --dev-client --clear`でキャッシュもクリアします
+- 実機から接続する場合、`localhost`は端末自身を指すため使えません。PCのLAN IP(macOS: `ipconfig getifaddr en0`、Linux: `hostname -I`、Windows: `ipconfig`)を指定し、PCと端末を同じネットワークに接続してください
+- Androidエミュレータからは`http://10.0.2.2:8080`でPCの`localhost`に接続できます。USB接続の実機では`adb reverse tcp:8080 tcp:8080`を実行すると`http://localhost:8080`で接続できます
+- Cloud Run上のdev環境のAPIに接続する場合は、URL・キーを`docs/operations/deploy-cloud-run.md`「モバイルアプリへの設定」の値にしてください
 
 ---
 
@@ -135,6 +234,8 @@ npm run dev:client   # 実体: expo start --dev-client
 
 ## テスト・Lint・型チェック
 
+### モバイルアプリ(`mobile/`)
+
 `mobile/`ディレクトリで実行します。
 
 ```bash
@@ -163,6 +264,31 @@ npm test           # → npm test --prefix mobile
 
 コミット前には、Husky(`.husky/pre-commit`)により変更されたTypeScriptファイルへの`eslint --fix` + `prettier --write`、および型チェックが自動実行されます。
 
+### バックエンド(`backend/`)
+
+`backend/`ディレクトリで、仮想環境を有効化した状態で実行します。CI(`.github/workflows/backend-ci.yml`)と同じコマンドです。
+
+```bash
+cd backend
+source .venv/bin/activate
+
+python -m ruff check src main.py           # Lint
+python -m ruff check --fix src main.py     # Lint (自動修正)
+python -m ruff format src main.py          # フォーマット
+python -m ruff format --check src main.py  # フォーマットチェック (書き換えなし)
+
+mypy src main.py                           # 型チェック (strict)
+
+pytest                                     # テスト
+pytest --cov=src --cov-report=term-missing # テスト + カバレッジレポート
+pytest --cov=src --cov-fail-under=80       # カバレッジ80%未満で失敗 (CIと同じ)
+```
+
+- テストで使う音声はテスト内で合成するため、音声ファイルの準備は不要です(音声ファイルは`backend/.gitignore`でコミット対象外)
+- テストは設定を明示的に渡すため、`ANALYSIS_API_KEY`が未設定でも実行できます
+
+> ⚠️ **HuskyはPythonファイルをチェックしません。** `backend/`のPythonファイルを変更した場合は、コミット前に必ず手動で`ruff format`と`ruff check`を実行してください(`CLAUDE.md`参照)。フォーマット違反のままコミットするとBackend CIが失敗します。
+
 ---
 
 ## トラブルシューティング
@@ -176,6 +302,13 @@ npm test           # → npm test --prefix mobile
 | `npm ci`が`package-lock.json`とpackage.jsonの不一致でエラーになる | 新しいパッケージを追加した際に`npm install`ではなく`npm ci`を使ってしまった等、`package-lock.json`が意図せず古い/不整合な状態になっている可能性がある。`docs/design/development-guidelines.md`の「`npm ci` vs `npm install`の使い分け」を参照し、React Native/Expo関連パッケージは`npx expo install`を使う |
 | Git commit時にHuskyのpre-commitフックがエラーで止まる | エラーメッセージに従い、Lintエラー・型エラーを修正してから再度コミットする。フックをスキップする(`--no-verify`)運用は行わない |
 | Android実機がMetroに接続できない(development build自体は起動する) | `adb devices`で端末が認識されているか確認する。USB接続の場合は`adb reverse tcp:8081 tcp:8081`でポートフォワーディングを試す。Wi-Fi接続の場合はPCと端末が同一ネットワーク上にあるか確認する |
+| `uvicorn`起動時に`ValidationError`(`api_key` / `Field required`)で終了する | `ANALYSIS_API_KEY`が未設定。起動コマンドの先頭に`ANALYSIS_API_KEY=local-key`を付けるか、`backend/.env`に記載する。`.env`は**カレントディレクトリ**から読み込まれるため、`backend/`で起動しているかも確認する |
+| `uvicorn: command not found` / `ModuleNotFoundError: No module named 'fastapi'`等 | 仮想環境が有効化されていない。`cd backend && source .venv/bin/activate`を実行する。`ModuleNotFoundError: No module named 'src'`の場合は`backend/`以外のディレクトリで起動している |
+| `pip install`がPythonのバージョンに関するエラーで失敗する | Python 3.12以外で仮想環境を作成している可能性がある。`python --version`を確認し、`.venv`を削除して`python3.12 -m venv .venv`で作り直す |
+| `[Errno 48/98] address already in use`で起動できない | ポート8080が使用中。前回起動したuvicornを停止するか、`--port 8081`等の別ポートで起動する(`mobile/.env.local`のURLも合わせる) |
+| アプリに音響分析機能の切替ボタンが表示されない | `mobile/.env.local`の`EXPO_PUBLIC_ANALYSIS_API_URL` / `EXPO_PUBLIC_ANALYSIS_API_KEY`のどちらかが未設定、またはMetroを再起動していない。設定後に`npx expo start --dev-client --clear`で再起動する |
+| アプリで「解析サーバーに接続できませんでした」と表示される | URLに`localhost`を指定していないか(実機では端末自身を指す)、PCと端末が同じネットワークにあるか、`--host 0.0.0.0`で起動しているか、PCのファイアウォールがポート8080を遮断していないかを確認する。まず端末のブラウザで`http://<PCのLAN IP>:8080/health`を開けるか試すと切り分けやすい |
+| 解析が`401 UNAUTHORIZED`になる | `mobile/.env.local`の`EXPO_PUBLIC_ANALYSIS_API_KEY`と、backendの`ANALYSIS_API_KEY`が一致していない |
 | iOSでの動作確認方法がわからない | 本プロジェクトはiOS向けのCI/CDビルドが未整備。ローカルで`npx expo run:ios`(macOS + Xcode必須)を実行する以外の方法は現状ない(将来的な拡張は`docs/operations/deploy-android.md`のようなクラウドビルドの整備を検討) |
 | `expo start`系のコマンド(`npm run dev` / `npm run dev:client`)を実行した後、`npm run typecheck`が`node_modules/expo/tsconfig.base.json`に関するエラーで急に失敗するようになった | Expo CLIは初回起動時などに`mobile/tsconfig.json`へ`"extends": "expo/tsconfig.base"`を自動追加することがあり、これが既存の`compilerOptions`(`module`等)と競合してエラーになる場合がある。`git diff mobile/tsconfig.json`で意図しない変更が入っていないか確認し、入っていれば`git checkout -- mobile/tsconfig.json`で元に戻す(本プロジェクトは`tsconfig.json`を手動管理しており、Expo CLIによる自動書き換えは想定していない) |
 
@@ -187,3 +320,6 @@ npm test           # → npm test --prefix mobile
 - `docs/design/development-guidelines.md` - コーディング規約、`npm ci`/`npm install`の使い分け等の詳細な開発ルール
 - `docs/design/repository-structure.md` - ディレクトリ構造の定義(`mobile/android/` `mobile/ios/`がコミット対象外である理由等)
 - `docs/operations/deploy-android.md` - Android development build / release buildをGoogle Cloud Build上で構築・運用する手順(本書の「実機/エミュレータでの動作確認 (方法A)」で参照)
+- `docs/operations/deploy-cloud-run.md` - 音響分析API(`backend/`)をCloud Runにデプロイ・運用する手順、モバイルアプリへの接続設定
+- `docs/design/functional-design.md` - 解析APIの仕様(「API設計」)
+- `backend/scripts/README.md` - 解析APIのレスポンスからスペクトログラム画像を作る動作確認ツール
