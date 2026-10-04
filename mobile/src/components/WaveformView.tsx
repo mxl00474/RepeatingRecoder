@@ -1,13 +1,8 @@
 import { memo, useCallback, useState } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  type LayoutChangeEvent,
-  type GestureResponderEvent,
-} from 'react-native';
+import { View, Text, StyleSheet, type LayoutChangeEvent } from 'react-native';
 import Svg, { Rect, Line } from 'react-native-svg';
 import type { WaveformData } from '../types/WaveformData';
+import { useSeekResponder } from '../hooks/useSeekResponder';
 
 export interface WaveformViewProps {
   waveform: WaveformData;
@@ -86,18 +81,17 @@ export function WaveformView({
     setHeight(event.nativeEvent.layout.height);
   }, []);
 
-  const handleTouch = useCallback(
-    (event: GestureResponderEvent) => {
-      if (!onSeek || durationMs <= 0 || width <= 0) return;
-      const { locationX } = event.nativeEvent;
-      const ratio = Math.min(Math.max(locationX / width, 0), 1);
-      onSeek(ratio * durationMs);
+  const xToPositionMs = useCallback(
+    (x: number) => {
+      if (durationMs <= 0) return null;
+      const ratio = Math.min(Math.max(x / width, 0), 1);
+      return ratio * durationMs;
     },
-    [onSeek, durationMs, width]
+    [durationMs, width]
   );
+  const seekResponder = useSeekResponder(onSeek, width, xToPositionMs);
 
-  const barGap =
-    waveform.sampleCount > 0 ? 100 / waveform.sampleCount : 100;
+  const barGap = waveform.sampleCount > 0 ? 100 / waveform.sampleCount : 100;
   const positionRatio =
     durationMs > 0 ? Math.min(Math.max(positionMs / durationMs, 0), 1) : 0;
   const showUnavailableMessage = hasContent && waveform.sampleCount === 0;
@@ -107,9 +101,7 @@ export function WaveformView({
       testID={testID}
       style={styles.container}
       onLayout={handleLayout}
-      onStartShouldSetResponder={() => Boolean(onSeek)}
-      onResponderGrant={handleTouch}
-      onResponderMove={handleTouch}
+      {...seekResponder}
     >
       <Svg
         width="100%"

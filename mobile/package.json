@@ -17,6 +17,7 @@
     "test:ui": "vitest --ui"
   },
   "dependencies": {
+    "@shopify/react-native-skia": "2.6.2",
     "expo": "^57.0.24",
     "expo-audio": "~57.0.5",
     "expo-dev-client": "~57.0.19",

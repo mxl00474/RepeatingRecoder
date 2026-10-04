@@ -2,6 +2,8 @@ import { describe, it, expect, vi } from 'vitest';
 import * as React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
 import { PracticePane } from './PracticePane';
+import { DisplayModeToggle } from './DisplayModeToggle';
+import { SpectrogramView, type PaneSpectrogramProps } from './SpectrogramView';
 import { WaveformView } from './WaveformView';
 import { TransportControls } from './TransportControls';
 import { PlaybackRateControls } from './PlaybackRateControls';
@@ -33,6 +35,21 @@ function renderPane(
   return { renderer: renderer!, props };
 }
 
+function spectrogramProps(
+  overrides: Partial<PaneSpectrogramProps> = {}
+): PaneSpectrogramProps {
+  return {
+    displayMode: 'waveform',
+    onChangeDisplayMode: vi.fn(),
+    state: { status: 'idle', analysis: null, error: null },
+    windowSeconds: 3,
+    onChangeWindow: vi.fn(),
+    renderMode: 'follow',
+    onRetry: vi.fn(),
+    ...overrides,
+  };
+}
+
 describe('PracticePane', () => {
   it('正常系: WaveformView・TransportControls・PlaybackRateControlsに正しいpropsを渡す', () => {
     // Given/When: 実行
@@ -62,9 +79,9 @@ describe('PracticePane', () => {
     const { renderer } = renderPane({ status: 'playing' });
 
     // Then: 検証
-    expect(
-      renderer.root.findByType(TransportControls).props.isPlaying
-    ).toBe(true);
+    expect(renderer.root.findByType(TransportControls).props.isPlaying).toBe(
+      true
+    );
   });
 
   it('正常系: ファイル選択ボタン押下でonSelectFileが呼ばれる', () => {
@@ -80,5 +97,50 @@ describe('PracticePane', () => {
 
     // Then: 検証
     expect(props.onSelectFile).toHaveBeenCalledTimes(1);
+  });
+
+  describe('表示設定(音響分析機能)', () => {
+    it('正常系: spectrogram 未指定なら切替ボタンを出さず波形を表示する(従来どおり)', () => {
+      const { renderer } = renderPane();
+
+      expect(renderer.root.findAllByType(DisplayModeToggle)).toHaveLength(0);
+      expect(renderer.root.findAllByType(WaveformView)).toHaveLength(1);
+    });
+
+    it('正常系: 波形モードでは切替ボタンと波形を表示する', () => {
+      const { renderer } = renderPane({ spectrogram: spectrogramProps() });
+
+      const toggle = renderer.root.findByType(DisplayModeToggle);
+      expect(toggle.props.mode).toBe('waveform');
+      expect(renderer.root.findAllByType(WaveformView)).toHaveLength(1);
+      expect(renderer.root.findAllByType(SpectrogramView)).toHaveLength(0);
+    });
+
+    it('正常系: スペクトログラムモードでは波形の代わりにスペクトログラムを表示し、シークできる', () => {
+      const spectrogram = spectrogramProps({ displayMode: 'spectrogram' });
+      const { renderer, props } = renderPane({ spectrogram });
+
+      expect(renderer.root.findAllByType(WaveformView)).toHaveLength(0);
+      const view = renderer.root.findByType(SpectrogramView);
+      expect(view.props.onSeek).toBe(props.onSeek);
+      expect(view.props.positionColor).toBe('#ffffff');
+      expect(view.props.windowSeconds).toBe(3);
+      expect(
+        renderer.root.findByType(DisplayModeToggle).props.windowSeconds
+      ).toBe(3);
+    });
+
+    it('正常系: fit 方式では表示窓の長さの切替を出さない', () => {
+      const { renderer } = renderPane({
+        spectrogram: spectrogramProps({
+          displayMode: 'spectrogram',
+          renderMode: 'fit',
+        }),
+      });
+
+      expect(
+        renderer.root.findByType(DisplayModeToggle).props.windowSeconds
+      ).toBeUndefined();
+    });
   });
 });

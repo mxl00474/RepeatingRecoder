@@ -324,7 +324,7 @@ function RecordButton() {
 
 ## コーディング規約 — Python
 
-> Python/FastAPIバックエンドはMVPスコープ外(`docs/design/architecture.md` 参照)。将来バックエンドを追加する時点で、以下の規約を `backend/` の実装に適用する。
+> Python/FastAPIバックエンドは、音響分析機能(Issue #11)の解析APIとして `backend/` に実装する(`docs/design/architecture.md`「音響分析機能」参照)。以下の規約を `backend/` の実装に適用する。音声解析固有のルールは本章末尾の「音声解析(バックエンド)固有のルール」を参照。
 
 ### 命名規則
 
@@ -526,6 +526,85 @@ class Settings(BaseSettings):
 JWT_SECRET_KEY = "super-secret-key"  # ハードコード禁止
 ```
 
+### 音声解析(バックエンド)固有のルール
+
+**1. CPUバウンドな解析処理はイベントループの外で実行する**
+
+STFT・フォルマント推定は数百ms〜数秒かかる同期処理のため、`async def` のエンドポイント内で直接呼ぶと、その間ほかのリクエスト(`/healthz` を含む)が処理できなくなる。
+
+```python
+# ✅ 良い例: スレッドプールで実行
+from starlette.concurrency import run_in_threadpool
+
+@router.post("/api/v1/analysis")
+async def analyze(file: UploadFile, ...) -> AnalysisResponse:
+    audio_bytes = await read_limited(file, settings.max_upload_bytes)
+    return await run_in_threadpool(analysis_service.analyze, audio_bytes, options)
+
+# ❌ 悪い例: イベントループをブロックする
+@router.post("/api/v1/analysis")
+async def analyze(file: UploadFile, ...) -> AnalysisResponse:
+    return analysis_service.analyze(await file.read(), options)
+```
+
+**2. サービスレイヤーは `numpy.ndarray` を入出力とし、FastAPI・HTTPに依存しない**
+
+```python
+# ✅ 良い例: 純粋な計算関数(単体テストで正弦波を渡して検証できる)
+def compute_spectrogram(
+    samples: npt.NDArray[np.float32],
+    sample_rate: int,
+    max_frequency_hz: int,
+    max_time_frames: int,
+) -> npt.NDArray[np.uint8]: ...
+
+# ❌ 悪い例: サービスが UploadFile や HTTPException を扱う
+def compute_spectrogram(file: UploadFile) -> JSONResponse: ...
+```
+
+**3. 音声データ・解析結果をディスクやログに残さない**(プライバシー方針。`architecture.md`「音響分析機能のデータ送信」)
+
+```python
+# ✅ 良い例: メタデータのみログに出す
+logger.info("analysis done", extra={"duration_ms": duration_ms, "elapsed_ms": elapsed_ms})
+
+# ❌ 悪い例
+logger.debug(f"received audio: {audio_bytes[:100]!r}")
+with open(f"/tmp/{uuid4()}.m4a", "wb") as f:  # 一時ファイルへの書き出しも禁止(PyAVはBytesIOで読める)
+    f.write(audio_bytes)
+```
+
+**4. 信号処理のパラメーターは名前付き定数にし、単位を名前に含める**
+
+```python
+# ✅ 良い例
+TARGET_SAMPLE_RATE_HZ = 16_000
+STFT_WINDOW_LENGTH_SAMPLES = 400  # 25ms @16kHz
+STFT_HOP_LENGTH_SAMPLES = 160     # 10ms @16kHz
+DB_FLOOR = -80.0
+
+# ❌ 悪い例: マジックナンバー
+D = librosa.stft(y, n_fft=512, hop_length=160, win_length=400)
+```
+
+**5. APIキーの比較は `secrets.compare_digest` を使う**(`==` はタイミング攻撃の余地がある)
+
+**6. JSONのキーは camelCase で返す**(モバイル側 TypeScript の命名に合わせる)
+
+```python
+from pydantic import BaseModel, ConfigDict
+from pydantic.alias_generators import to_camel
+
+class CamelModel(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+class SpectrogramResponse(CamelModel):
+    time_frames: int        # JSONでは "timeFrames"
+    max_frequency_hz: int   # JSONでは "maxFrequencyHz"
+```
+
+エンドポイントでは `response_model_by_alias=True`(FastAPIの既定)のまま使う。
+
 ---
 
 ## Git 運用ルール
@@ -716,7 +795,7 @@ beforeEach(() => {
 });
 ```
 
-### Python テスト (pytest、将来のバックエンド用)
+### Python テスト (pytest、バックエンド)
 
 **クラスベース + Given-When-Then パターン**:
 
@@ -767,6 +846,29 @@ async def recording_service(
     return RecordingService(repository=mock_recording_repository)
 ```
 
+**音声のテストデータは合成して作る**(バイナリファイルをリポジトリにコミットしない):
+
+```python
+@pytest.fixture
+def sine_1khz() -> npt.NDArray[np.float32]:
+    t = np.arange(16_000) / 16_000  # 1秒
+    return (0.5 * np.sin(2 * np.pi * 1_000 * t)).astype(np.float32)
+
+class TestComputeSpectrogram:
+    def test_peak_row_matches_input_frequency(
+        self, sine_1khz: npt.NDArray[np.float32]
+    ) -> None:
+        # Given: 1kHzの正弦波、上限5kHz・128行
+        # When: 実行
+        result = compute_spectrogram(sine_1khz, 16_000, 5_000, 100)
+        # Then: 1kHz に対応する行(行0=5kHz)のエネルギーが最大
+        peak_row = int(result.mean(axis=1).argmax())
+        expected_row = round((1 - 1_000 / 5_000) * 127)
+        assert abs(peak_row - expected_row) <= 2
+```
+
+M4A/MP3 のデコードテストは、テスト内で PyAV を使って合成音声をエンコードしてから入力する。
+
 ### 統合テスト (主要フロー)
 
 以下のフローは統合テストで 100% カバーする(`docs/design/functional-design.md` のユースケース参照):
@@ -776,6 +878,9 @@ async def recording_service(
 | 練習音声の読み込み → 再生 → シーク → 速度変更 | `MainScreen.integration.test.tsx` |
 | 録音ボタン押下 → 練習音声自動一時停止 → 録音 → 停止 → 自動再生 | `MainScreen.integration.test.tsx` |
 | マイク権限拒否時のエラーハンドリング | `MainScreen.integration.test.tsx` |
+| 表示切替 → 送信同意(同意/拒否)→ 解析 → スペクトログラム描画、解析失敗時にコア機能が継続すること(音響分析機能) | `MainScreen.integration.test.tsx` |
+| 録音停止時に自動再生が解析より先に開始されること(音響分析機能) | `MainScreen.integration.test.tsx` |
+| 解析APIの正常系・エラーコード(401/413/415/422/400) | `backend/tests/api/test_analysis_router.py` |
 
 ---
 
@@ -949,7 +1054,9 @@ jobs:
       - run: pytest --cov=src --cov-fail-under=80
 ```
 
-> **重要**: `paths` フィルタにより、実装が存在しない段階(現状)ではどちらのワークフローもPRごとに実行されない。`mobile/` または `backend/` にコードを追加し始めた時点で、対応するCIが自動的に有効になる。
+> **重要**: `paths` フィルタにより、変更のあるディレクトリのCIのみがPRごとに実行される。`backend/` は音響分析機能の Phase 1 でコードを追加した時点で Backend CI が有効になる。現在の `backend-ci.yml` には本バックエンドで使わない環境変数(`OPENAI_API_KEY` / `JWT_SECRET_KEY` / `DATABASE_URL`)が定義されているため、Phase 1 で `ANALYSIS_API_KEY` 等に整理する。
+>
+> **Skia を使うコンポーネントのテスト**: `react-native-svg` と同様に、`src/test/mocks/react-native-skia.ts` の軽量モックを `vitest.config.ts` でエイリアスし、`react-test-renderer` で描画内容(props)を検証する。
 
 ---
 
@@ -995,9 +1102,16 @@ npm install  # ルートの Husky をインストール (初回のみ)
 cd mobile
 npm ci  # package-lock.json から厳密にインストール
 
-# Python 依存関係 (backend/ — 実装開始後)
+# Python 依存関係 (backend/ — 音響分析機能 Phase 1 以降)
 cd backend
-pip install -r requirements.txt
+python3.12 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt -r requirements-dev.txt
+ANALYSIS_API_KEY=local-key uvicorn main:app --reload --host 0.0.0.0 --port 8080   # ローカル起動(APIキーは必須)
+
+# モバイルからローカルの解析APIに接続する場合(mobile/.env.local。コミットしない)
+# EXPO_PUBLIC_ANALYSIS_API_URL=http://<PCのLAN IP>:8080
+# EXPO_PUBLIC_ANALYSIS_API_KEY=local-key(上の ANALYSIS_API_KEY と同じ値)
+# 詳細: docs/operations/deploy-cloud-run.md「ローカルでの起動」「モバイルアプリへの設定」
 ```
 
 > **`npm ci` vs `npm install` の使い分け**:
@@ -1074,13 +1188,17 @@ pytest --cov=src --cov-fail-under=80  # テスト + カバレッジ (80% 以上�
 - [ ] `npm run lint` がパスする
 - [ ] `npm test` がパスする (カバレッジ 80% 以上)
 
-### Python (将来のバックエンド実装時)
+### Python (バックエンド)
 
 - [ ] 全関数・メソッドに型ヒントが付与されている
 - [ ] `mypy src/` がパスする
 - [ ] `ruff check src/` がパスする
 - [ ] `pytest --cov=src --cov-fail-under=80` がパスする
 - [ ] `pyproject.toml`/`pytest.ini` で `asyncio_mode = "auto"` が設定されている(個別テストへの `@pytest.mark.asyncio` 付与は不要)
+- [ ] `ruff format --check src main.py` がパスする
+- [ ] CPUバウンドな解析処理を `run_in_threadpool` / `asyncio.to_thread` で実行している
+- [ ] 音声データ・解析結果をディスク・ログに出力していない
+- [ ] 音声のテストデータをコミットせず、テスト内で合成している
 
 ### 共通
 

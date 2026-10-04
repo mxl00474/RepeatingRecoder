@@ -27,7 +27,13 @@ RepeatingRecoder/
 │   └── tsconfig.json
 │   # ios/ / android/ はコミットしない(Expo管理下・Continuous Native Generation。
 │   # 必要時に `npx expo prebuild` で自動生成。docs/design/architecture.md 参照)
-├── backend/                    # Python FastAPI バックエンド(MVPスコープ外、将来用に予約)
+├── backend/                    # Python FastAPI バックエンド(音響分析機能の解析API。Cloud Run で動作)
+│   ├── main.py                 # uvicorn のエントリーポイント(`src/app.py` の create_app() を呼ぶ)
+│   ├── src/                    # アプリケーションコード(詳細は「ディレクトリ詳細(`backend/`)」)
+│   ├── tests/                  # pytest(src/ と同じ構成でミラー配置)
+│   ├── pyproject.toml          # ruff / mypy / pytest の設定
+│   ├── requirements.txt        # 本番用依存(`==` で固定)
+│   ├── requirements-dev.txt    # 開発・テスト用依存
 │   ├── Dockerfile
 │   └── .dockerignore
 ├── docs/                       # 永続的ドキュメント(CLAUDE.md参照)
@@ -35,7 +41,7 @@ RepeatingRecoder/
 └── .claude/                    # Claude Code設定(CLAUDE.md参照)
 ```
 
-> `backend/` はMVPでは使用しない(PRDの通りバックエンド不要方針)。PRDのP2(AI発音変換)着手時に、`docs/design/architecture.md` の「機能拡張性」節に沿って実装を開始する。
+> `backend/` はコア機能(MVP)では使用しない。音響分析機能(PRD機能4・5、Issue #11)の解析APIとして Phase 1 で実装を開始する。現時点では `Dockerfile` / `.dockerignore` のみ存在する(Dockerfileは Phase 1 で本構成用に書き換える)。将来のP2(AI発音変換)も同じ `backend/` に追加する。
 
 ## ディレクトリ詳細(`mobile/src/`)
 
@@ -58,16 +64,31 @@ mobile/src/
 │   ├── PlaybackRateControls.tsx
 │   ├── PlaybackRateControls.test.tsx
 │   ├── RecordButton.tsx
-│   └── RecordButton.test.tsx
+│   ├── RecordButton.test.tsx
+│   ├── SpectrogramView.tsx             # 音響分析機能
+│   ├── SpectrogramTiles.tsx            # 音響分析機能(タイル画像の生成・描画)
+│   ├── SpectrogramOverlays.tsx         # 音響分析機能(周波数目盛り・解析状態の表示)
+│   ├── DisplayModeToggle.tsx           # 音響分析機能
+│   └── FormantReadout.tsx              # 音響分析機能 Phase 2
 ├── controllers/
 │   ├── PracticePlaybackController.ts
 │   ├── PracticePlaybackController.test.ts
 │   ├── RecordingController.ts
-│   └── RecordingController.test.ts
+│   ├── RecordingController.test.ts
+│   └── AnalysisController.ts           # 音響分析機能
 ├── services/
 │   ├── WaveformService.ts
-│   └── WaveformService.test.ts
-├── hooks/                    # 将来追加する場合
+│   ├── WaveformService.test.ts
+│   ├── AnalysisApiClient.ts            # 音響分析機能
+│   ├── AppSettingsStore.ts             # 音響分析機能(送信同意・表示設定の保存と解釈)
+│   ├── ExpoSettingsFile.ts             # 音響分析機能(settings.json の読み書き。ネイティブへの薄いアダプタ)
+│   ├── analysisConfig.ts               # 音響分析機能(SPECTROGRAM_RENDER_MODE、接続設定・リクエスト指定の生成)
+│   ├── base64.ts                       # 音響分析機能(スペクトログラムのデコード。純粋関数)
+│   ├── spectrogramColormap.ts          # 音響分析機能(turbo 配色への変換。純粋関数)
+│   ├── spectrogramGeometry.ts          # 音響分析機能(タイル分割・表示窓・座標変換。純粋関数)
+│   └── formantPath.ts                  # 音響分析機能 Phase 2(純粋関数)
+├── hooks/
+│   └── useSeekResponder.ts             # 音響分析機能で新設(WaveformView/SpectrogramView共通のシーク処理)
 ├── types/
 │   ├── PracticeTrack.ts
 │   ├── Recording.ts
@@ -76,9 +97,16 @@ mobile/src/
 │   ├── RecordingState.ts
 │   ├── AudioLoadError.ts
 │   ├── PermissionDeniedError.ts
-│   └── TrackNotLoadedError.ts
+│   ├── TrackNotLoadedError.ts
+│   ├── AudioAnalysis.ts                # 音響分析機能(SpectrogramData / FormantTrack を含む)
+│   ├── AnalysisState.ts                # 音響分析機能(AnalysisTarget / AnalysisStatus / DisplayMode を含む)
+│   └── AnalysisError.ts                # 音響分析機能
 └── App.tsx
 ```
+
+> 音響分析機能で追加するファイルにも、既存ファイルと同様にテストファイル(`*.test.ts(x)`)をコロケーションする(上の図では省略)。Vitest で Skia を扱うため、`src/test/mocks/react-native-skia.ts` を追加し `vitest.config.ts` でエイリアスする(`react-native-svg` のモックと同じ方式)。
+>
+> テスト専用のヘルパーは `src/test/` に置く(例: `src/test/mainScreenTestUtils.tsx` = MainScreen の統合テストで共通に使う偽の Audio Engine・デコーダー)。音響分析機能の統合テストは `screens/MainScreen.analysis.integration.test.tsx` に分けている。
 
 ### screens/
 
@@ -86,6 +114,7 @@ mobile/src/
 
 **配置ファイル**:
 - `MainScreen.tsx`: `components/PracticePane` と `components/RecordingPane` を上下に配置し、`controllers/` の呼び出しと両ペイン間の調停(録音開始時の練習音声自動一時停止など)を行うルートコンポーネント
+- `useAnalysisDisplay.ts`(音響分析機能): `MainScreen` 専用のフック。表示設定の復元・保存、送信同意の確認、スペクトログラム表示中のペインの解析を担う。`controllers/`(`AnalysisController`)を扱うため、汎用フックの `hooks/` ではなく画面と同じ `screens/` に置く
 
 **命名規則**:
 - PascalCase + `Screen` 接尾辞(例: `MainScreen.tsx`)
@@ -93,12 +122,15 @@ mobile/src/
 **依存関係**:
 - 依存可能: `components/`, `controllers/`, `types/`
 - 依存禁止: `services/` を直接呼び出さない(`services/` は `controllers/` 経由でのみ利用する)
+- 例外: 表示設定の保存(`AppSettingsStore`)は、`App.tsx` から注入されたインスタンスを `useAnalysisDisplay` から呼ぶ(設定ファイルの読み書きのみで、状態遷移を持つコントローラーにする利点が小さいため)
 
 **例**:
 ```
 screens/
 ├── MainScreen.tsx
-└── MainScreen.test.tsx
+├── MainScreen.integration.test.tsx
+├── MainScreen.analysis.integration.test.tsx
+└── useAnalysisDisplay.ts
 ```
 
 ### components/
@@ -112,6 +144,9 @@ screens/
 - `TransportControls.tsx`: 戻る/再生・一時停止/進むボタン群(練習音声・録音音声で共通利用)
 - `PlaybackRateControls.tsx`: 「再生速度」ラベル付きの再生速度選択ボタン群(練習音声用)
 - `RecordButton.tsx`: 録音開始/停止ボタン
+- `SpectrogramView.tsx`(音響分析機能): スペクトログラム画像・周波数目盛り・フォルマント線・再生位置バーを Skia で描画するプレゼンテーショナルコンポーネント。ローディング・エラー(再試行)表示を含む。ファイルが大きくなりすぎないよう、タイル画像の生成・描画を `SpectrogramTiles.tsx`、画像に重ねる周波数目盛り・解析状態の表示を `SpectrogramOverlays.tsx` に分けている
+- `DisplayModeToggle.tsx`(音響分析機能): 「波形 / スペクトログラム」(Phase 2で「フォルマント」ON/OFF)の切替
+- `FormantReadout.tsx`(音響分析機能 Phase 2): 現在位置の F1/F2/F3 の数値表示
 
 **命名規則**:
 - PascalCase(例: `WaveformView.tsx`)
@@ -119,6 +154,7 @@ screens/
 **依存関係**:
 - 依存可能: `types/`。`PracticePane`/`RecordingPane`は同じ`components/`内の`WaveformView`/`TransportControls`/`PlaybackRateControls`/`RecordButton`に依存してよい(コンポーネントの合成)
 - 依存禁止: `controllers/`, `services/`(コンポーネントはpropsで受け取ったデータ・コールバックのみを扱い、ロジックを持たない)
+- 例外: 状態・I/Oを持たない描画用の純粋関数(`services/spectrogramColormap.ts`・`services/spectrogramGeometry.ts` 等、camelCase のユーティリティ)には依存してよい。ネットワーク・ファイル・ネイティブモジュールを扱う `services/`(`AnalysisApiClient`・`AppSettingsStore`・`WaveformService` 等)には依存しない
 
 **例**:
 ```
@@ -144,6 +180,7 @@ components/
 **配置ファイル**:
 - `PracticePlaybackController.ts`: 練習音声の読み込み・再生・シーク・速度変更
 - `RecordingController.ts`: 録音の開始/停止・再生・破棄ルール
+- `AnalysisController.ts`(音響分析機能): 練習音声・録音音声それぞれの解析状態・キャッシュ・キャンセル。他のコントローラーには依存しない
 
 **命名規則**:
 - PascalCase + `Controller` 接尾辞
@@ -167,12 +204,17 @@ controllers/
 
 **配置ファイル**:
 - `WaveformService.ts`: 音声ファイルから波形データ(ダウンサンプリング・正規化)を生成する
+- `AnalysisApiClient.ts`(音響分析機能): 解析APIの呼び出し・レスポンス検証・エラー変換
+- `AppSettingsStore.ts`(音響分析機能): アプリ設定(音声送信への同意、ペインごとの表示モード、スペクトログラムの表示窓の長さ)の保存・取得(`expo-file-system`)
+- `ExpoSettingsFile.ts`(音響分析機能): `settings.json` の読み書き(`ExpoAudioDecoder` と同様のネイティブへの薄いアダプタ。カバレッジ対象外)
+- `analysisConfig.ts`(音響分析機能): 表示方式の定数 `SPECTROGRAM_RENDER_MODE` と、環境変数からの接続設定・表示方式に応じたリクエスト指定の生成
+- `base64.ts` / `spectrogramColormap.ts` / `spectrogramGeometry.ts` / `formantPath.ts`(音響分析機能): 描画用データへの変換を行う純粋関数(camelCase。下記「命名規則」のユーティリティに該当)
 
 **命名規則**:
 - PascalCase + `Service` 接尾辞
 
 **依存関係**:
-- 依存可能: `types/`。`WaveformService`は音声ファイルのデコード(Audio Engine相当のネイティブモジュール)とファイルシステムへの読み取りアクセスを行ってよい(機能設計書のシステム構成図で`WaveformService --> FS`と定義されている通り)
+- 依存可能: `types/`。`AnalysisApiClient` はネットワーク(`fetch`)へのアクセスを行ってよい。`WaveformService`は音声ファイルのデコード(Audio Engine相当のネイティブモジュール)とファイルシステムへの読み取りアクセスを行ってよい(機能設計書のシステム構成図で`WaveformService --> FS`と定義されている通り)
 - 依存禁止: `controllers/`, `screens/`, `components/`
 
 **例**:
@@ -210,6 +252,19 @@ types/
 └── TrackNotLoadedError.ts
 ```
 
+### hooks/
+
+**役割**: 複数のコンポーネントで共有するカスタムReact Hooks。音響分析機能で `WaveformView` と `SpectrogramView` のシーク処理(タッチ座標 → 再生位置の変換)を共通化するために新設する
+
+**配置ファイル**:
+- `useSeekResponder.ts`: 表示幅と `durationMs` から、タップ/ドラッグ位置を `positionMs` に変換して `onSeek` を呼ぶ
+
+**命名規則**: `use`接頭辞のcamelCase
+
+**依存関係**:
+- 依存可能: `types/`、React
+- 依存禁止: `controllers/`, `services/`, `screens/`(`components/` と同じくpropsとコールバックのみで動作する)
+
 ### plugins/(`mobile/` 直下、該当する場合)
 
 **役割**: Expoの標準Config Plugin(`expo-audio`等が提供するもの)だけではネイティブ設定が不足する場合に追加する、カスタムConfig Pluginを配置する
@@ -225,6 +280,64 @@ plugins/
 ```
 
 MVP開始時点でカスタムConfig Pluginが不要であれば、このディレクトリは作成しない(標準のConfig Pluginで十分な場合が多い)。
+
+## ディレクトリ詳細(`backend/`)
+
+音響分析機能の解析API。データベースを持たないステートレスなAPIで、`architecture.md`「バックエンドのレイヤー構成」の3層に対応する。
+
+```
+backend/
+├── main.py
+├── src/
+│   ├── __init__.py
+│   ├── config.py                 # pydantic-settings の Settings(APIキー・上限値)
+│   ├── errors.py                 # アプリケーション例外(AppError と派生クラス。code のみを持ちHTTPに依存しない)
+│   ├── app.py                    # create_app(): ルーター・例外ハンドラー・ミドルウェア・/healthz の登録
+│   ├── api/
+│   │   ├── __init__.py
+│   │   ├── analysis_router.py    # POST /api/v1/analysis
+│   │   ├── dependencies.py       # APIキー検証などの FastAPI 依存関係
+│   │   └── error_handlers.py     # 例外 → HTTPエラーレスポンス(エラーコードとステータスの対応)
+│   ├── models/
+│   │   ├── __init__.py
+│   │   └── analysis.py           # Pydantic レスポンスモデル(camelCase エイリアス)
+│   └── services/
+│       ├── __init__.py
+│       ├── audio_decoder.py      # PyAV: デコード・16kHzモノラル化
+│       ├── spectrogram_service.py
+│       ├── formant_service.py    # Phase 2
+│       └── analysis_service.py   # 処理の調停
+└── tests/
+    ├── conftest.py               # 合成音声フィクスチャ(音声バイナリはコミットしない)
+    ├── api/
+    │   └── test_analysis_router.py
+    └── services/
+        ├── test_audio_decoder.py
+        ├── test_spectrogram_service.py
+        ├── test_formant_service.py
+        └── test_analysis_service.py
+```
+
+### src/api/
+
+**役割**: HTTP入出力(multipart受信、サイズ上限、パラメーター検証)、APIキー検証、ドメイン例外 → HTTPエラーの変換
+**命名規則**: `[リソース名]_router.py`
+**依存関係**: 依存可能: `services/`, `models/`, `config.py`, `errors.py` / 依存禁止: なし(最上位)
+
+### src/services/
+
+**役割**: 音声のデコードと解析(`numpy.ndarray` を入出力とする計算処理)
+**命名規則**: `[名前]_service.py`(処理の調停・解析)、デコーダーのような単機能モジュールは `[名前].py`
+**依存関係**: 依存可能: `models/`, `config.py`, `errors.py`、PyAV / librosa / Parselmouth / 依存禁止: `api/`、FastAPI(HTTPに依存せず単体テスト可能に保つ)
+
+### src/models/
+
+**役割**: APIのレスポンスモデル(Pydantic)
+**依存関係**: 依存可能: なし(Pydanticのみ) / 依存禁止: `api/`, `services/`
+
+### tests/
+
+`src/` と同じディレクトリ構成でミラー配置し、ファイル名は `test_[対象モジュール名].py` とする(Pythonの慣習に従い、TypeScriptのようなコロケーションは行わない)。
 
 ## テストファイルの配置
 
@@ -247,6 +360,10 @@ E2Eテストは自動化ツールを導入しない方針(アーキテクチャ�
 | サービス | `mobile/src/services/` | `[名前]Service.ts` | `WaveformService.ts` |
 | ドメイン型定義 | `mobile/src/types/` | `[エンティティ名].ts` | `Recording.ts` |
 | ユニット/統合テスト | 対象ファイルと同ディレクトリ | `[対象].test.ts(x)` | `MainScreen.test.tsx` |
+| カスタムHooks | `mobile/src/hooks/` | `use[名前].ts` | `useSeekResponder.ts` |
+| バックエンドAPIルーター | `backend/src/api/` | `[リソース名]_router.py` | `analysis_router.py` |
+| バックエンドサービス | `backend/src/services/` | `[名前]_service.py` | `spectrogram_service.py` |
+| バックエンドのテスト | `backend/tests/`(`src/` をミラー) | `test_[対象].py` | `tests/services/test_spectrogram_service.py` |
 
 ## 命名規則
 
@@ -284,7 +401,7 @@ types/ (全レイヤーから参照可能。他レイヤーへは依存しない
 - `types/` → 他のいずれのレイヤーへの依存(❌)
 - `services/` → `controllers/` または `screens/`/`components/`(❌)
 - `controllers/` → `screens/` または `components/`(❌、Reactコンポーネントに依存しない)
-- `components/` → `controllers/` または `services/`(❌、propsとコールバックのみで動作する)
+- `components/` → `controllers/` または `services/`(❌、propsとコールバックのみで動作する。描画用の純粋関数のみ例外。「components/」節参照)
 
 ### 循環依存の禁止
 
@@ -295,7 +412,8 @@ types/ (全レイヤーから参照可能。他レイヤーへは依存しない
 ### 機能追加時の配置方針
 
 1. **P1(録音保存機能)**: `controllers/RecordingController.ts` に保存オプションを追加する形で拡張し、保存された録音の一覧管理が必要になった時点で `controllers/recording/` のようなサブディレクトリ化を検討する
-2. **P2(AI発音変換)**: サーバーサイド処理が必要になった場合、`backend/` 配下に変換ロジック本体(`PronunciationConversionService`)を新設し、`mobile/src/services/` にはそれを呼び出すAPIクライアント層として `PronunciationConversionClient.ts` を追加する(モバイル側とバックエンド側で同名クラスにならないよう命名を分ける。development-guidelines.mdのPythonコード例`PronunciationConversionService`はバックエンド側を指す)
+2. **音響分析 Phase 3(発音診断)**: `backend/src/services/` に診断ロジック(例: `pronunciation_diagnosis_service.py`)を追加し、`analysis_router.py` のレスポンスに診断結果を追加するか、新しいルーターを追加する
+3. **P2(AI発音変換)**: サーバーサイド処理が必要になった場合、`backend/` 配下に変換ロジック本体(`PronunciationConversionService`)を新設し、`mobile/src/services/` にはそれを呼び出すAPIクライアント層として `PronunciationConversionClient.ts` を追加する(モバイル側とバックエンド側で同名クラスにならないよう命名を分ける。development-guidelines.mdのPythonコード例`PronunciationConversionService`はバックエンド側を指す)
 
 ### ファイルサイズの管理
 
@@ -309,3 +427,8 @@ CLAUDE.md基準(関数50行以内推奨/ファイル300行以下推奨)に従う
 - `mobile/ios/`, `mobile/android/`(Expo管理下のためコミットしない。`npx expo prebuild` で自動生成される)
 - `mobile/.expo/`(Expo CLIのローカルキャッシュ)
 - `mobile/coverage/`(Vitestカバレッジレポート)
+
+`backend/` 配下では以下を除外する:
+
+- `backend/.venv/`、`__pycache__/`、`.pytest_cache/`、`.mypy_cache/`、`.ruff_cache/`、`.coverage`、`htmlcov/`
+- 音声ファイル(`*.wav`, `*.m4a`, `*.mp3`)はテストデータとしてもコミットしない(テスト時に合成する)

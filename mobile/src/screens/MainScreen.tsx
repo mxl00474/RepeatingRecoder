@@ -13,6 +13,14 @@ import { EMPTY_WAVEFORM } from '../types/WaveformData';
 import { AudioLoadError } from '../types/AudioLoadError';
 import { PermissionDeniedError } from '../types/PermissionDeniedError';
 import { TrackNotLoadedError } from '../types/TrackNotLoadedError';
+import {
+  nextSource,
+  useAnalysisDisplay,
+  type AnalysisFeature,
+  type AudioSource,
+} from './useAnalysisDisplay';
+
+export type { AnalysisFeature } from './useAnalysisDisplay';
 
 export interface MainScreenProps {
   practicePlaybackController: PracticePlaybackController;
@@ -21,6 +29,8 @@ export interface MainScreenProps {
   pickAudioFile: () => Promise<string | null>;
   /** OSのマイク権限設定画面を開く。 */
   openAppSettings: () => Promise<void>;
+  /** 音響分析機能(未指定の場合は波形のみ)。 */
+  analysis?: AnalysisFeature;
 }
 
 /**
@@ -33,6 +43,7 @@ export function MainScreen({
   recordingController,
   pickAudioFile,
   openAppSettings,
+  analysis,
 }: MainScreenProps) {
   const insets = useSafeAreaInsets();
   const [playbackState, setPlaybackState] = useState<PlaybackState>(() =>
@@ -45,7 +56,14 @@ export function MainScreen({
   );
   const [recordingWaveform, setRecordingWaveform] =
     useState<WaveformData>(EMPTY_WAVEFORM);
-
+  // 解析対象の音声。同じファイルを読み込み直した場合も解析をやり直すよう、
+  // 読み込みのたびに version を進める
+  const [practiceSource, setPracticeSource] = useState<AudioSource | null>(
+    null
+  );
+  const [recordingSource, setRecordingSource] = useState<AudioSource | null>(
+    null
+  );
   useEffect(
     () => practicePlaybackController.onStateChange(setPlaybackState),
     [practicePlaybackController]
@@ -54,6 +72,12 @@ export function MainScreen({
   useEffect(
     () => recordingController.onStateChange(setRecordingState),
     [recordingController]
+  );
+
+  const paneSpectrogramProps = useAnalysisDisplay(
+    analysis,
+    practiceSource,
+    recordingSource
   );
 
   // 二重タップによる操作の重複実行(例: 録音開始中の連打)を防ぐためのガード。
@@ -118,8 +142,10 @@ export function MainScreen({
 
         const track = await practicePlaybackController.load(fileUri);
         setPracticeWaveform(track.waveform);
+        analysis?.controller.invalidate('practice');
+        setPracticeSource((previous) => nextSource(previous, track.fileUri));
       }),
-    [runAction, pickAudioFile, practicePlaybackController]
+    [runAction, pickAudioFile, practicePlaybackController, analysis]
   );
 
   const handlePracticePlayPause = useCallback(
@@ -135,8 +161,7 @@ export function MainScreen({
   );
 
   const handleSeekBack = useCallback(
-    () =>
-      runAction(() => practicePlaybackController.seekBy(-SEEK_STEP_MS)),
+    () => runAction(() => practicePlaybackController.seekBy(-SEEK_STEP_MS)),
     [runAction, practicePlaybackController]
   );
 
@@ -164,6 +189,11 @@ export function MainScreen({
           const recording = await recordingController.stopRecording();
           setRecordingWaveform(recording.waveform);
           await recordingController.play();
+          // 解析は自動再生を開始した後に始める(録音停止から自動再生までの
+          // 300ms要件に影響させないため。解析自体は上の useEffect が行う)
+          setRecordingSource((previous) =>
+            nextSource(previous, recording.fileUri)
+          );
           return;
         }
 
@@ -174,6 +204,9 @@ export function MainScreen({
         }
 
         await recordingController.startRecording();
+        analysis?.controller.invalidate('recording');
+        // 録音中は解析対象なし(前回の録音ファイルは録音開始時に破棄されるため)
+        setRecordingSource(null);
       }),
     [
       runAction,
@@ -181,6 +214,7 @@ export function MainScreen({
       playbackState.status,
       recordingController,
       practicePlaybackController,
+      analysis,
     ]
   );
 
@@ -226,6 +260,7 @@ export function MainScreen({
         onSeekForward={handleSeekForward}
         onChangeRate={handleChangeRate}
         onSelectFile={handleSelectPracticeFile}
+        spectrogram={paneSpectrogramProps('practice')}
       />
       <RecordingPane
         waveform={recordingWaveform}
@@ -233,13 +268,13 @@ export function MainScreen({
         durationMs={recordingState.durationMs}
         status={recordingState.status}
         hasRecording={
-          recordingState.status !== 'recording' &&
-          recordingState.durationMs > 0
+          recordingState.status !== 'recording' && recordingState.durationMs > 0
         }
         onRecordButtonPress={handleRecordButtonPress}
         onPlayPause={handleRecordingPlayPause}
         onSeekBack={handleRecordingSeekBack}
         onSeekForward={handleRecordingSeekForward}
+        spectrogram={paneSpectrogramProps('recording')}
       />
     </View>
   );

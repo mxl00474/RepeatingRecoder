@@ -1,3 +1,6 @@
+# 音響分析API(Issue #11)。Cloud Run で動作するステートレスなAPI(データベースなし)。
+# デプロイ手順: docs/operations/deploy-cloud-run.md
+
 # Stage 1: builder — 依存パッケージをインストール
 FROM python:3.12-slim AS builder
 
@@ -6,6 +9,7 @@ WORKDIR /app
 COPY requirements.txt .
 
 # 本番用パッケージのみインストール (開発・テストツールは requirements-dev.txt に分離済み)
+# PyAV の wheel は FFmpeg を同梱しているため、apt で ffmpeg を入れる必要はない
 RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
 
 
@@ -21,17 +25,21 @@ RUN groupadd --system appgroup && useradd --system --gid appgroup appuser
 COPY --from=builder /install /usr/local
 
 # アプリケーションコードをコピー
-COPY . .
+COPY main.py .
+COPY src ./src
 
 # 所有権を appuser に変更
 RUN chown -R appuser:appgroup /app
 
 USER appuser
 
-# Cloud Run は起動時に PORT 環境変数をセットする (デフォルト: 8080)
-ENV PORT=8080
+# librosa が使う numba のキャッシュを書き込み可能な場所に置く
+# (Cloud Run の /tmp はメモリ上のファイルシステム)
+ENV NUMBA_CACHE_DIR=/tmp/numba-cache \
+    PYTHONUNBUFFERED=1 \
+    PORT=8080
 EXPOSE 8080
 
-# Alembic でスキーマを最新化してからアプリを起動する
-# Cloud SQL (PostgreSQL) / SQLite どちらも DATABASE_URL 環境変数で切り替え可能
-CMD ["sh", "-c", "alembic upgrade head && uvicorn main:app --host 0.0.0.0 --port ${PORT}"]
+# 解析はCPUバウンドのため、1 vCPU のインスタンスではワーカー1つで動かす
+# (同時実行数は Cloud Run の --concurrency で制御する)
+CMD ["sh", "-c", "uvicorn main:app --host 0.0.0.0 --port ${PORT} --workers 1"]
