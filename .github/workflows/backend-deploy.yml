@@ -8,6 +8,7 @@ name: Backend Deploy (Cloud Run)
 # (docs/design/architecture.md「GCPプロジェクトの構成」)。
 #
 # トリガー: develop ブランチへのマージ(push)時に backend/** の変更があれば自動実行。
+#           backend/scripts/**(動作確認用の開発ツール。本番イメージに含めない)だけの変更では実行しない。
 #           手動実行(workflow_dispatch)も可能。
 # 事前準備(GCPリソース・権限・Secret Manager): docs/operations/deploy-cloud-run.md
 on:
@@ -16,6 +17,7 @@ on:
     branches: [develop]
     paths:
       - 'backend/**'
+      - '!backend/scripts/**'
       - 'cloudbuild/backend/**'
       - '.github/workflows/backend-deploy.yml'
 

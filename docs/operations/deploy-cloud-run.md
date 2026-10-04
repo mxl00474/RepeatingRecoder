@@ -8,7 +8,7 @@
 | 項目 | 内容 |
 |------|------|
 | 目的 | 音響分析API(FastAPI)を Google Cloud Run で動かす |
-| トリガー | `develop` へのマージ(`backend/**` の変更時)で自動デプロイ。手動実行(`workflow_dispatch`)も可 |
+| トリガー | `develop` へのマージ(`backend/**` の変更時)で自動デプロイ。`backend/scripts/**`(動作確認用の開発ツール)だけの変更では実行しない。手動実行(`workflow_dispatch`)も可 |
 | ワークフロー | `.github/workflows/backend-deploy.yml` |
 | Cloud Build設定 | `cloudbuild/backend/cloudbuild.yaml`(Dockerイメージのビルドと push のみ) |
 | 課金方針 | **最小インスタンス数0(都度起動)**。リクエストがない時は課金されない。最大インスタンス数2で費用の上限を固定 |
@@ -223,10 +223,22 @@ curl -sS "$URL/health"
 
 # 解析(手元の音声ファイルで確認)
 API_KEY=$(gcloud secrets versions access latest --secret=analysis-api-key --project="$APP_PROJECT_ID")
-curl -sS -o /tmp/result.json -w "HTTP %{http_code} %{time_total}s\n" \
-  -H "X-API-Key: $API_KEY" -H "Accept-Encoding: gzip" \
+# --compressed: gzip で受け取り(アプリと同じ条件)、展開して保存する
+curl -sS --compressed -o /tmp/result.json \
+  -w "HTTP %{http_code} 送信 %{size_upload}B 受信 %{size_download}B %{time_total}s\n" \
+  -H "X-API-Key: $API_KEY" \
   -F "file=@voice.m4a;type=audio/mp4" \
   "$URL/api/v1/analysis"
+```
+
+- `-F` の値は必ず `@` で始める(`file=@<パス>`)。`@` がないとファイルの中身ではなくパスの文字列が送られ、`400 INVALID_PARAMETER`(`Invalid fields: body.file`)になる
+- `送信` のバイト数が音声ファイルのサイズとほぼ同じであれば、ファイルは正しく送られている
+
+結果のスペクトログラムは、`backend/scripts/view_spectrogram.py` でPNG画像にして確認できる(`numpy` と `matplotlib` が必要)。画像の見方・エラー時の対処など、詳しい使い方は [`backend/scripts/README.md`](../../backend/scripts/README.md) を参照。
+
+```bash
+pip install numpy matplotlib
+python3 backend/scripts/view_spectrogram.py /tmp/result.json -o spectrogram.png
 ```
 
 ### 処理時間・コールドスタートの計測(Phase 1 のタスク)
@@ -311,6 +323,7 @@ gcloud run services update repeating-recorder-analysis \
 | develop のAPKで切替ボタンが表示されない | `vars.ANALYSIS_API_URL` / `vars.ANALYSIS_GCP_PROJECT_ID` が未設定、または Cloud Build のログに `analysis-api-key is not available` が出ている(「モバイルアプリへの設定」の `secretAccessor` の付与を確認) |
 | アプリで「解析サーバーに接続できませんでした」 | URL(`EXPO_PUBLIC_ANALYSIS_API_URL`)の誤り、またはコールドスタート中のタイムアウト(30秒)。`/health` を確認する |
 | デプロイは成功するが、スモークテストが `curl: (22) The requested URL returned error: 404` で失敗する | ヘルスチェックのパスが `/healthz` になっていないか確認する。Cloud Run では末尾が `z` の1階層パスが予約されている場合があり、アプリに届かず Google 側の 404 が返る。本プロジェクトは `/health` を使う |
+| 解析で 400 `INVALID_PARAMETER`(`Invalid fields: body.file`) | 音声ファイルが送られていない。curl の `-F` が `file=@<パス>` になっているか(`@` の付け忘れ)を確認する |
 | 401 `UNAUTHORIZED` | アプリに埋め込んだキーと Secret Manager の最新バージョンが一致していない |
 
 > 本書の手順とワークフローは、GCP実環境にアクセスできない環境で作成したため、初回実行時に手順どおりに動くことを確認し、差分があれば本書を更新すること。
