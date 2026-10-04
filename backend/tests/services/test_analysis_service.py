@@ -5,6 +5,7 @@ import pytest
 from src.config import Settings
 from src.errors import InvalidParameterError
 from src.services.analysis_service import (
+    DEFAULT_FEATURES,
     AnalysisOptions,
     AnalysisService,
     parse_features,
@@ -17,7 +18,13 @@ class TestParseFeatures:
     def test_accepts_spectrogram(self, raw: str) -> None:
         assert parse_features(raw) == frozenset({"spectrogram"})
 
-    @pytest.mark.parametrize("raw", ["", " , ", "formants", "spectrogram,formants"])
+    @pytest.mark.parametrize(
+        "raw", ["spectrogram,formants", " formants , spectrogram ", DEFAULT_FEATURES]
+    )
+    def test_accepts_spectrogram_and_formants(self, raw: str) -> None:
+        assert parse_features(raw) == frozenset({"spectrogram", "formants"})
+
+    @pytest.mark.parametrize("raw", ["", " , ", "formants", "spectrogram,pitch"])
     def test_rejects_empty_or_unsupported(self, raw: str) -> None:
         with pytest.raises(InvalidParameterError):
             parse_features(raw)
@@ -59,3 +66,18 @@ class TestAnalysisService:
         assert result.spectrogram.frequency_scale == "linear"
         assert result.spectrogram.max_frequency_hz == 4_000
         assert result.spectrogram.time_frames <= 100
+
+    def test_analyze_includes_formants_when_requested(self, settings: Settings) -> None:
+        # Given: 2秒のWAVと、フォルマントを含む指定
+        data = encode_wav(sine(200, 2.0), 16_000)
+        options = AnalysisOptions(features=frozenset({"spectrogram", "formants"}))
+
+        # When
+        result = AnalysisService(settings).analyze(data, options)
+
+        # Then: 10ms間隔で約2秒分のフォルマントが返る
+        formants = result.formants
+        assert formants is not None
+        assert formants.time_step_ms == 10
+        assert 180 <= len(formants.f1) <= 200
+        assert len(formants.f1) == len(formants.f2) == len(formants.f3)

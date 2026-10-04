@@ -77,8 +77,25 @@ class TestAnalysisSuccess:
             "data",
         }
         assert spectrogram["encoding"] == "uint8-base64"
-        assert body["formants"] is None
         assert abs(body["durationMs"] - 1000) <= 10
+        # features 省略時はフォルマントも返る(camelCase、各列の長さが一致)
+        formants = body["formants"]
+        assert set(formants) == {"timeStepMs", "startMs", "f1", "f2", "f3"}
+        assert formants["timeStepMs"] == 10
+        assert len(formants["f1"]) == len(formants["f2"]) == len(formants["f3"]) > 0
+
+    async def test_omits_formants_when_only_spectrogram_requested(
+        self, client: httpx.AsyncClient
+    ) -> None:
+        response = await client.post(
+            "/api/v1/analysis",
+            files=wav_file(),
+            data={"features": "spectrogram"},
+            headers=HEADERS,
+        )
+
+        assert response.status_code == 200
+        assert response.json()["formants"] is None
 
     async def test_accepts_m4a_and_form_options(
         self, client: httpx.AsyncClient
@@ -168,6 +185,7 @@ class TestAnalysisErrors:
             {"maxFrequencyHz": "abc"},
             {"maxTimeFrames": "10"},
             {"features": "formants"},
+            {"features": "pitch"},
         ],
     )
     async def test_invalid_parameters_return_400(
