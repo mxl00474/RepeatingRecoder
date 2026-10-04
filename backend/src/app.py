@@ -13,6 +13,7 @@ from src.api.error_handlers import error_response, register_error_handlers
 from src.config import Settings, get_settings
 from src.models.analysis import HealthResponse
 from src.services.audio_decoder import TARGET_SAMPLE_RATE_HZ
+from src.services.formant_service import compute_formants
 from src.services.spectrogram_service import compute_spectrogram
 
 logger = logging.getLogger(__name__)
@@ -29,6 +30,7 @@ async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
     # (Cloud Run のコールドスタート対策。docs/design/architecture.md 参照)
     warmup = np.random.default_rng(0).standard_normal(TARGET_SAMPLE_RATE_HZ)
     compute_spectrogram(warmup.astype(np.float32), TARGET_SAMPLE_RATE_HZ)
+    compute_formants(warmup.astype(np.float32), TARGET_SAMPLE_RATE_HZ)
     yield
 
 

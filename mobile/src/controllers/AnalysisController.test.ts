@@ -17,6 +17,7 @@ function analysisOf(durationMs: number): AudioAnalysis {
       dbFloor: -80,
       values: new Uint8Array([0]),
     },
+    formants: null,
   };
 }
 
@@ -171,6 +172,85 @@ describe('AnalysisController', () => {
     void controller.analyze('practice', 'file://a.mp3');
 
     expect(api.analyze).toHaveBeenCalledTimes(2);
+  });
+
+  it('正常系: 周波数軸を指定すると、その軸で解析を要求する', () => {
+    const { api } = deferredApi();
+    const controller = new AnalysisController(api, {
+      frequencyScale: 'log',
+      maxTimeFrames: 500,
+    });
+
+    void controller.analyze('practice', 'file://a.mp3', 'linear');
+
+    expect(api.analyze).toHaveBeenCalledWith(
+      'file://a.mp3',
+      { frequencyScale: 'linear', maxTimeFrames: 500 },
+      expect.anything()
+    );
+  });
+
+  it('正常系: 周波数軸ごとにキャッシュし、切り替えて戻したときは再送信しない', async () => {
+    // Given: 対数軸で解析済み
+    const { api, calls } = deferredApi();
+    const controller = new AnalysisController(api, OPTIONS);
+    const logPromise = controller.analyze('practice', 'file://a.mp3', 'log');
+    const logResult = analysisOf(1000);
+    calls[0].resolve(logResult);
+    await logPromise;
+
+    // When: 線形軸に切り替える
+    const linearPromise = controller.analyze(
+      'practice',
+      'file://a.mp3',
+      'linear'
+    );
+
+    // Then: 線形軸で再解析する(解析中は loading)
+    expect(api.analyze).toHaveBeenCalledTimes(2);
+    expect(controller.getState('practice').status).toBe('loading');
+    calls[1].resolve(analysisOf(2000));
+    await linearPromise;
+    expect(controller.getState('practice').analysis?.durationMs).toBe(2000);
+
+    // When: 対数軸に戻す
+    await controller.analyze('practice', 'file://a.mp3', 'log');
+
+    // Then: キャッシュから表示し、再送信しない
+    expect(api.analyze).toHaveBeenCalledTimes(2);
+    expect(controller.getState('practice')).toMatchObject({
+      status: 'ready',
+      analysis: logResult,
+    });
+  });
+
+  it('正常系: 解析中に軸を切り替えてキャッシュ済みの軸に戻すと、進行中のリクエストを中断する', async () => {
+    const { api, calls } = deferredApi();
+    const controller = new AnalysisController(api, OPTIONS);
+    const first = controller.analyze('practice', 'file://a.mp3', 'log');
+    calls[0].resolve(analysisOf(1000));
+    await first;
+    void controller.analyze('practice', 'file://a.mp3', 'linear');
+
+    await controller.analyze('practice', 'file://a.mp3', 'log');
+
+    expect(calls[1].signal?.aborted).toBe(true);
+    expect(controller.getState('practice').analysis?.durationMs).toBe(1000);
+  });
+
+  it('正常系: 別の音声に変わるとキャッシュを破棄する', async () => {
+    const { api, calls } = deferredApi();
+    const controller = new AnalysisController(api, OPTIONS);
+    const first = controller.analyze('practice', 'file://a.mp3');
+    calls[0].resolve(analysisOf(1000));
+    await first;
+    const second = controller.analyze('practice', 'file://b.mp3');
+    calls[1].resolve(analysisOf(2000));
+    await second;
+
+    void controller.analyze('practice', 'file://a.mp3');
+
+    expect(api.analyze).toHaveBeenCalledTimes(3);
   });
 
   it('正常系: 購読を解除すると通知されない', () => {

@@ -1,4 +1,4 @@
-"""デコード → スペクトログラム(→ フォルマント)の処理を調停する."""
+"""デコード → スペクトログラム → フォルマントの処理を調停する."""
 
 import base64
 from dataclasses import dataclass
@@ -6,8 +6,13 @@ from typing import Literal
 
 from src.config import Settings
 from src.errors import InvalidParameterError
-from src.models.analysis import AnalysisResponse, SpectrogramResponse
+from src.models.analysis import (
+    AnalysisResponse,
+    FormantTrackResponse,
+    SpectrogramResponse,
+)
 from src.services.audio_decoder import decode_audio
+from src.services.formant_service import FormantTrack, compute_formants
 from src.services.spectrogram_service import (
     DB_FLOOR,
     FrequencyScale,
@@ -15,8 +20,9 @@ from src.services.spectrogram_service import (
     compute_spectrogram,
 )
 
-Feature = Literal["spectrogram"]
-SUPPORTED_FEATURES: frozenset[str] = frozenset({"spectrogram"})
+Feature = Literal["spectrogram", "formants"]
+SUPPORTED_FEATURES: frozenset[Feature] = frozenset({"spectrogram", "formants"})
+DEFAULT_FEATURES = "spectrogram,formants"
 
 
 @dataclass(frozen=True)
@@ -32,8 +38,10 @@ class AnalysisOptions:
 def parse_features(raw: str) -> frozenset[Feature]:
     """`features` パラメーター(カンマ区切り)を解釈する.
 
+    スペクトログラムはレスポンスの必須項目のため、`spectrogram` を含む必要がある。
+
     Raises:
-        InvalidParameterError: 空、または未対応の値を含む。
+        InvalidParameterError: 空、未対応の値を含む、または `spectrogram` を含まない。
     """
     names = {name.strip() for name in raw.split(",") if name.strip()}
     if not names:
@@ -43,7 +51,9 @@ def parse_features(raw: str) -> frozenset[Feature]:
         raise InvalidParameterError(
             f"Unsupported features: {', '.join(sorted(unsupported))}."
         )
-    return frozenset({"spectrogram"})
+    if "spectrogram" not in names:
+        raise InvalidParameterError("features must include spectrogram.")
+    return frozenset(feature for feature in SUPPORTED_FEATURES if feature in names)
 
 
 class AnalysisService:
@@ -72,9 +82,15 @@ class AnalysisService:
             max_frequency_hz=options.max_frequency_hz,
             max_time_frames=options.max_time_frames,
         )
+        formants = (
+            compute_formants(audio.samples, audio.sample_rate_hz)
+            if "formants" in options.features
+            else None
+        )
         return AnalysisResponse(
             duration_ms=audio.duration_ms,
             spectrogram=_to_response(spectrogram),
+            formants=(_to_formant_response(formants) if formants is not None else None),
         )
 
 
@@ -88,4 +104,14 @@ def _to_response(spectrogram: Spectrogram) -> SpectrogramResponse:
         frame_duration_ms=spectrogram.frame_duration_ms,
         db_floor=DB_FLOOR,
         data=base64.b64encode(spectrogram.values.tobytes()).decode("ascii"),
+    )
+
+
+def _to_formant_response(track: FormantTrack) -> FormantTrackResponse:
+    return FormantTrackResponse(
+        time_step_ms=track.time_step_ms,
+        start_ms=track.start_ms,
+        f1=track.f1,
+        f2=track.f2,
+        f3=track.f3,
     )

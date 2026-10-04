@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import { Canvas, Line } from '@shopify/react-native-skia';
+import type { FrequencyScale } from '../types/AudioAnalysis';
 import type {
   AnalysisState,
   DisplayMode,
@@ -16,6 +17,12 @@ import {
 import { useSeekResponder } from '../hooks/useSeekResponder';
 import { SpectrogramTiles, buildTiles } from './SpectrogramTiles';
 import { FrequencyTicks, StatusOverlay } from './SpectrogramOverlays';
+import { FormantLines } from './FormantLines';
+import { FormantReadout } from './FormantReadout';
+import {
+  SpectrogramOptions,
+  type SpectrogramOptionsProps,
+} from './SpectrogramOptions';
 
 export { ANALYSIS_ERROR_MESSAGES } from './SpectrogramOverlays';
 
@@ -28,6 +35,12 @@ export interface PaneSpectrogramProps {
   onChangeWindow: (windowSeconds: SpectrogramWindowSeconds) => void;
   renderMode: SpectrogramRenderMode;
   onRetry: () => void;
+  /** フォルマント(F1/F2/F3)を重ねて表示するか。 */
+  showFormants: boolean;
+  onToggleFormants: () => void;
+  /** 周波数軸の設定(解析結果が届くまでは表示中の画像と異なる場合がある)。 */
+  frequencyScale: FrequencyScale;
+  onToggleFrequencyScale: () => void;
 }
 
 /** スペクトログラム上の再生位置バーの色(turbo の赤と区別するため白)。 */
@@ -53,6 +66,10 @@ export interface SpectrogramViewProps {
   onSeek?: (positionMs: number) => void;
   /** 解析失敗時の再試行。 */
   onRetry: () => void;
+  /** フォルマント(F1/F2/F3)の線と現在値ラベルを重ねて表示するか。 */
+  showFormants?: boolean;
+  /** 表示オプション(フォルマント・周波数軸)の切替ボタン。未指定なら出さない。 */
+  options?: SpectrogramOptionsProps;
   testID?: string;
 }
 
@@ -60,8 +77,9 @@ export interface SpectrogramViewProps {
 const BACKGROUND_COLOR = `rgb(${TURBO_LUT[0]}, ${TURBO_LUT[1]}, ${TURBO_LUT[2]})`;
 
 /**
- * スペクトログラム・周波数目盛り・再生位置バーを描画するプレゼンテーショナル
- * コンポーネント(`functional-design.md`「SpectrogramView」参照。
+ * スペクトログラム・周波数目盛り・フォルマントの線と現在値・再生位置バーを
+ * 描画するプレゼンテーショナルコンポーネント(`functional-design.md`
+ * 「SpectrogramView」参照。
  * controllers/services の状態には依存せず、props のみで描画する)。
  */
 export function SpectrogramView({
@@ -75,6 +93,8 @@ export function SpectrogramView({
   idleMessage,
   onSeek,
   onRetry,
+  showFormants = false,
+  options,
   testID,
 }: SpectrogramViewProps) {
   const [width, setWidth] = useState(0);
@@ -85,6 +105,7 @@ export function SpectrogramView({
   }, []);
 
   const spectrogram = state.analysis?.spectrogram ?? null;
+  const formants = showFormants ? (state.analysis?.formants ?? null) : null;
   const tiles = useMemo(
     () => (spectrogram ? buildTiles(spectrogram) : []),
     [spectrogram]
@@ -125,6 +146,15 @@ export function SpectrogramView({
               width={width}
               height={height}
             />
+            {formants && (
+              <FormantLines
+                track={formants}
+                axis={spectrogram}
+                viewport={viewport}
+                width={width}
+                height={height}
+              />
+            )}
             <Line
               p1={{ x: timeToX(positionMs, viewport, width), y: 0 }}
               p2={{ x: timeToX(positionMs, viewport, width), y: height }}
@@ -133,6 +163,14 @@ export function SpectrogramView({
             />
           </Canvas>
           <FrequencyTicks spectrogram={spectrogram} height={height} />
+          {formants && (
+            <FormantReadout
+              track={formants}
+              axis={spectrogram}
+              positionMs={positionMs}
+              height={height}
+            />
+          )}
         </>
       )}
       {hasContent && state.status !== 'ready' && (
@@ -142,6 +180,7 @@ export function SpectrogramView({
           onRetry={onRetry}
         />
       )}
+      {hasContent && options && <SpectrogramOptions {...options} />}
     </View>
   );
 }

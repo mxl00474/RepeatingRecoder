@@ -1,3 +1,4 @@
+import type { FrequencyScale } from '../types/AudioAnalysis';
 import type {
   AnalysisTarget,
   DisplayMode,
@@ -15,12 +16,18 @@ export interface AppSettings {
   displayModes: Record<AnalysisTarget, DisplayMode>;
   /** スペクトログラムの表示窓の長さ(秒)。null は音声全体。 */
   spectrogramWindowSeconds: SpectrogramWindowSeconds;
+  /** スペクトログラム上にフォルマント(F1/F2/F3)を重ねて表示するか(両ペイン共通)。 */
+  showFormants: boolean;
+  /** スペクトログラムの周波数軸(両ペイン共通。比較しやすいよう揃える)。 */
+  frequencyScale: FrequencyScale;
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   analysisConsent: false,
   displayModes: { practice: 'waveform', recording: 'waveform' },
   spectrogramWindowSeconds: 3,
+  showFormants: true,
+  frequencyScale: 'log',
 };
 
 const SETTINGS_VERSION = 1;
@@ -58,6 +65,12 @@ export function parseAppSettings(text: string | null): AppSettings {
       recording: toDisplayMode(modes.recording),
     },
     spectrogramWindowSeconds: toWindowSeconds(record.spectrogramWindowSeconds),
+    // 項目追加前(Phase 1)の設定ファイルには存在しないため、boolean 以外は既定値
+    showFormants:
+      typeof record.showFormants === 'boolean'
+        ? record.showFormants
+        : DEFAULT_APP_SETTINGS.showFormants,
+    frequencyScale: record.frequencyScale === 'linear' ? 'linear' : 'log',
   };
 }
 

@@ -36,12 +36,15 @@ const ANALYSIS: AudioAnalysis = {
     dbFloor: -80,
     values: new Uint8Array(20),
   },
+  formants: null,
 };
 
 const CONSENTED: AppSettings = {
   analysisConsent: true,
   displayModes: { practice: 'spectrogram', recording: 'spectrogram' },
   spectrogramWindowSeconds: 3,
+  showFormants: true,
+  frequencyScale: 'log',
 };
 
 function memoryFile(initial: AppSettings | null) {
@@ -319,5 +322,67 @@ describe('MainScreen 統合テスト(音響分析機能)', () => {
     });
 
     expect(api.analyze).not.toHaveBeenCalled();
+  });
+
+  describe('フォルマント・周波数軸', () => {
+    it('正常系: フォルマント表示の ON/OFF を切り替えて保存し、両ペインに反映する', async () => {
+      // Given: 同意済み・スペクトログラム表示(フォルマントは既定で表示)
+      setUp(CONSENTED);
+      const renderer = await render();
+      await pressAsync(renderer, 'select-practice-file-button');
+      const views = () => renderer.root.findAllByType(SpectrogramView);
+      expect(views()[0].props.showFormants).toBe(true);
+
+      // When: フォルマントを OFF にする
+      await pressAsync(renderer, 'practice-formant-toggle');
+
+      // Then: 両ペインで非表示になり、保存される
+      expect(views().map((view) => view.props.showFormants)).toEqual([
+        false,
+        false,
+      ]);
+      expect(file.saved()).toMatchObject({ showFormants: false });
+    });
+
+    it('正常系: 周波数軸を線形に切り替えると、線形軸で解析し直して保存する', async () => {
+      setUp(CONSENTED);
+      const renderer = await render();
+      await pressAsync(renderer, 'select-practice-file-button');
+      expect(api.analyze).toHaveBeenCalledTimes(1);
+
+      await pressAsync(renderer, 'practice-frequency-scale-toggle');
+
+      expect(api.analyze).toHaveBeenCalledTimes(2);
+      expect(api.analyze).toHaveBeenLastCalledWith(
+        'file://practice.mp3',
+        { frequencyScale: 'linear' },
+        expect.anything()
+      );
+      expect(file.saved()).toMatchObject({ frequencyScale: 'linear' });
+      expect(
+        renderer.root.findAllByType(SpectrogramView)[0].props.options
+          .frequencyScale
+      ).toBe('linear');
+
+      // When: 対数軸に戻す → キャッシュ済みのため再送信しない
+      await pressAsync(renderer, 'practice-frequency-scale-toggle');
+      expect(api.analyze).toHaveBeenCalledTimes(2);
+    });
+
+    it('正常系: 保存された周波数軸(線形)で起動時から解析する', async () => {
+      setUp({ ...CONSENTED, frequencyScale: 'linear', showFormants: false });
+      const renderer = await render();
+
+      await pressAsync(renderer, 'select-practice-file-button');
+
+      expect(api.analyze).toHaveBeenCalledWith(
+        'file://practice.mp3',
+        { frequencyScale: 'linear' },
+        expect.anything()
+      );
+      expect(
+        renderer.root.findAllByType(SpectrogramView)[0].props.showFormants
+      ).toBe(false);
+    });
   });
 });

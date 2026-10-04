@@ -75,11 +75,13 @@ describe('AnalysisApiClient', () => {
         type: 'audio/mp4',
       });
       expect(body.get('frequencyScale')).toBe('log');
+      expect(body.get('features')).toBe('spectrogram,formants');
       expect(body.get('maxTimeFrames')).toBeUndefined();
 
       // Then: 検証(結果)
       expect(result.durationMs).toBe(1000);
       expect(Array.from(result.spectrogram.values)).toEqual([1, 2, 3, 4]);
+      expect(result.formants).toBeNull();
     });
 
     it('正常系: maxTimeFrames を指定した場合は送信する(fit 方式)', async () => {
@@ -249,7 +251,48 @@ describe('AnalysisApiClient', () => {
   });
 });
 
+const FORMANTS = {
+  timeStepMs: 10,
+  startMs: 12.5,
+  f1: [520, null, 530],
+  f2: [1850, null, 1840],
+  f3: [2600, null, 2610],
+};
+
 describe('parseAnalysisResponse', () => {
+  it('正常系: フォルマントの時系列(null を含む)をそのまま返す', () => {
+    // Given: フォルマントを含むレスポンス
+    const body = { ...validBody(), formants: FORMANTS };
+
+    // When: 実行
+    const result = parseAnalysisResponse(body);
+
+    // Then: 検証
+    expect(result.formants).toEqual(FORMANTS);
+  });
+
+  it('正常系: formants がないレスポンス(古いAPI)は formants: null', () => {
+    const body: Record<string, unknown> = validBody();
+    delete body.formants;
+
+    expect(parseAnalysisResponse(body).formants).toBeNull();
+  });
+
+  it.each([
+    ['formants がオブジェクトでない', 'x'],
+    ['timeStepMs が0', { ...FORMANTS, timeStepMs: 0 }],
+    ['timeStepMs がない', { ...FORMANTS, timeStepMs: undefined }],
+    ['startMs が数値でない', { ...FORMANTS, startMs: '0' }],
+    ['f2 が配列でない', { ...FORMANTS, f2: 'x' }],
+    ['f3 に文字列が含まれる', { ...FORMANTS, f3: [1, '2', 3] }],
+    ['f1 に NaN が含まれる', { ...FORMANTS, f1: [1, Number.NaN, 3] }],
+    ['長さが一致しない', { ...FORMANTS, f3: [1, 2] }],
+  ])('異常系: %s場合は AnalysisError(server)', (_label, formants) => {
+    expect(() => parseAnalysisResponse({ ...validBody(), formants })).toThrow(
+      AnalysisError
+    );
+  });
+
   it.each([
     ['spectrogram がない', { durationMs: 1 }],
     ['null', null],

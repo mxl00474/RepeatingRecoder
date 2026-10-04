@@ -11,6 +11,7 @@ from src.api.dependencies import SettingsDep, get_analysis_service, verify_api_k
 from src.errors import FileTooLargeError
 from src.models.analysis import AnalysisResponse
 from src.services.analysis_service import (
+    DEFAULT_FEATURES,
     AnalysisOptions,
     AnalysisService,
     parse_features,
@@ -28,14 +29,14 @@ async def analyze(
     settings: SettingsDep,
     service: Annotated[AnalysisService, Depends(get_analysis_service)],
     file: Annotated[UploadFile, File()],
-    features: Annotated[str, Form()] = "spectrogram",
+    features: Annotated[str, Form()] = DEFAULT_FEATURES,
     frequency_scale: Annotated[
         Literal["log", "linear"], Form(alias="frequencyScale")
     ] = "log",
     max_frequency_hz: Annotated[int | None, Form(alias="maxFrequencyHz")] = None,
     max_time_frames: Annotated[int | None, Form(alias="maxTimeFrames")] = None,
 ) -> AnalysisResponse:
-    """音声ファイルを解析してスペクトログラムを返す.
+    """音声ファイルを解析してスペクトログラム(とフォルマント)を返す.
 
     仕様は docs/design/functional-design.md「API設計」を参照。
     解析はCPUバウンドのため、イベントループをブロックしないよう
@@ -53,10 +54,11 @@ async def analyze(
     result = await run_in_threadpool(service.analyze, data, options)
     # 音声の内容・解析結果はログに出さない(メタデータのみ)
     logger.info(
-        "analysis done duration_ms=%d elapsed_ms=%d time_frames=%d",
+        "analysis done duration_ms=%d elapsed_ms=%d time_frames=%d formants=%s",
         result.duration_ms,
         round((time.perf_counter() - started) * 1000),
         result.spectrogram.time_frames,
+        result.formants is not None,
     )
     return result
 

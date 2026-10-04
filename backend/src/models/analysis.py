@@ -30,12 +30,26 @@ class SpectrogramResponse(CamelModel):
     data: str
 
 
+class FormantTrackResponse(CamelModel):
+    """F1/F2/F3 の時系列.
+
+    i 番目の値の時刻は start_ms + i * time_step_ms。無声・無音区間は null。
+    """
+
+    time_step_ms: float
+    start_ms: float
+    f1: list[int | None]
+    f2: list[int | None]
+    f3: list[int | None]
+
+
 class AnalysisResponse(CamelModel):
     """`POST /api/v1/analysis` のレスポンス."""
 
     duration_ms: int
     spectrogram: SpectrogramResponse
-    formants: None = None  # Phase 2 でフォルマントの時系列を追加する
+    formants: FormantTrackResponse | None = None
+    """`features` に `formants` を含まない場合は null."""
 
 
 class ErrorDetail(CamelModel):

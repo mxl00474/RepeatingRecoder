@@ -18,6 +18,8 @@ import type { PaneSpectrogramProps } from '../components/SpectrogramView';
 
 const DEFAULT_SPECTROGRAM_WINDOW_SECONDS =
   DEFAULT_APP_SETTINGS.spectrogramWindowSeconds;
+const DEFAULT_SHOW_FORMANTS = DEFAULT_APP_SETTINGS.showFormants;
+const DEFAULT_FREQUENCY_SCALE = DEFAULT_APP_SETTINGS.frequencyScale;
 
 /**
  * 音響分析機能(スペクトログラム表示)の依存一式。解析APIが未設定のビルドでは
@@ -70,6 +72,7 @@ function confirmAnalysisConsent(): Promise<boolean> {
  * - 起動時に表示設定を復元する(同意がなければ保存値にかかわらず波形で表示)
  * - 表示の切替時に送信同意を確認し、設定を保存する
  * - スペクトログラム表示中のペインの音声だけを解析する
+ * - フォルマント表示の ON/OFF・周波数軸(対数/線形)を切り替えて保存する
  *
  * `MainScreen` 専用のフック(controllers を扱うため `hooks/` ではなく
  * `screens/` に置く。`repository-structure.md` 参照)。
@@ -123,17 +126,23 @@ export function useAnalysisDisplay(
         : 'waveform',
   };
 
+  const frequencyScale = settings?.frequencyScale ?? DEFAULT_FREQUENCY_SCALE;
+
   // スペクトログラム表示中のペインのみ解析する(波形表示なら送信しない)。
-  // 解析済み・解析中の同じ音声は AnalysisController が再送信しない。
+  // 解析済み・解析中の同じ音声(同じ周波数軸)は AnalysisController が再送信しない。
   useEffect(() => {
     if (
       analysis &&
       effectiveModes.practice === 'spectrogram' &&
       practiceSource
     ) {
-      void analysis.controller.analyze('practice', practiceSource.fileUri);
+      void analysis.controller.analyze(
+        'practice',
+        practiceSource.fileUri,
+        frequencyScale
+      );
     }
-  }, [analysis, effectiveModes.practice, practiceSource]);
+  }, [analysis, effectiveModes.practice, practiceSource, frequencyScale]);
 
   useEffect(() => {
     if (
@@ -141,9 +150,13 @@ export function useAnalysisDisplay(
       effectiveModes.recording === 'spectrogram' &&
       recordingSource
     ) {
-      void analysis.controller.analyze('recording', recordingSource.fileUri);
+      void analysis.controller.analyze(
+        'recording',
+        recordingSource.fileUri,
+        frequencyScale
+      );
     }
-  }, [analysis, effectiveModes.recording, recordingSource]);
+  }, [analysis, effectiveModes.recording, recordingSource, frequencyScale]);
 
   const updateSettings = useCallback(
     (next: AppSettings) => {
@@ -186,14 +199,33 @@ export function useAnalysisDisplay(
     [settings, updateSettings]
   );
 
+  const handleToggleFormants = useCallback(() => {
+    if (!settings) return;
+    updateSettings({ ...settings, showFormants: !settings.showFormants });
+  }, [settings, updateSettings]);
+
+  // 周波数軸は両ペイン共通(練習音声と録音音声を同じ軸で比較するため)。
+  // 切り替えると、表示中のペインは新しい軸で解析し直す(上の effect)
+  const handleToggleFrequencyScale = useCallback(() => {
+    if (!settings) return;
+    updateSettings({
+      ...settings,
+      frequencyScale: settings.frequencyScale === 'log' ? 'linear' : 'log',
+    });
+  }, [settings, updateSettings]);
+
   const handleRetryAnalysis = useCallback(
     (target: AnalysisTarget) => {
       const source = target === 'practice' ? practiceSource : recordingSource;
       if (analysis && source) {
-        void analysis.controller.analyze(target, source.fileUri);
+        void analysis.controller.analyze(
+          target,
+          source.fileUri,
+          frequencyScale
+        );
       }
     },
-    [analysis, practiceSource, recordingSource]
+    [analysis, practiceSource, recordingSource, frequencyScale]
   );
 
   return (target: AnalysisTarget): PaneSpectrogramProps | undefined =>
@@ -209,6 +241,10 @@ export function useAnalysisDisplay(
           onChangeWindow: handleChangeWindow,
           renderMode: analysis.renderMode,
           onRetry: () => handleRetryAnalysis(target),
+          showFormants: settings?.showFormants ?? DEFAULT_SHOW_FORMANTS,
+          onToggleFormants: handleToggleFormants,
+          frequencyScale,
+          onToggleFrequencyScale: handleToggleFrequencyScale,
         }
       : undefined;
 }
