@@ -4,7 +4,7 @@
 (`Dockerfile` は `src/` と `main.py` のみをコピーする)。レスポンスの形式は
 docs/design/functional-design.md「API設計」を参照。
 
-使い方:
+使い方(詳細・画像の見方は backend/scripts/README.md):
     pip install numpy matplotlib
     python3 scripts/view_spectrogram.py /tmp/result.json -o spectrogram.png
 

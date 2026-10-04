@@ -308,6 +308,7 @@ backend/
 │       ├── formant_service.py    # Phase 2
 │       └── analysis_service.py   # 処理の調停
 ├── scripts/                      # 開発・動作確認用ツール(本番イメージに含めない。変更しても自動デプロイは実行されない)
+│   ├── README.md                 # 各スクリプトの使い方
 │   └── view_spectrogram.py       # 解析APIのレスポンスJSON → スペクトログラムのPNG画像
 └── tests/
     ├── conftest.py               # 合成音声フィクスチャ(音声バイナリはコミットしない)

@@ -234,7 +234,7 @@ curl -sS --compressed -o /tmp/result.json \
 - `-F` の値は必ず `@` で始める(`file=@<パス>`)。`@` がないとファイルの中身ではなくパスの文字列が送られ、`400 INVALID_PARAMETER`(`Invalid fields: body.file`)になる
 - `送信` のバイト数が音声ファイルのサイズとほぼ同じであれば、ファイルは正しく送られている
 
-結果のスペクトログラムは、`backend/scripts/view_spectrogram.py` でPNG画像にして確認できる(`numpy` と `matplotlib` が必要)。
+結果のスペクトログラムは、`backend/scripts/view_spectrogram.py` でPNG画像にして確認できる(`numpy` と `matplotlib` が必要)。画像の見方・エラー時の対処など、詳しい使い方は [`backend/scripts/README.md`](../../backend/scripts/README.md) を参照。
 
 ```bash
 pip install numpy matplotlib
