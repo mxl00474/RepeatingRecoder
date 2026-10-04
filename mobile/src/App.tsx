@@ -10,6 +10,7 @@ import { ExpoAudioDecoder } from './services/ExpoAudioDecoder';
 import { AudioLoadError } from './types/AudioLoadError';
 import { AnalysisController } from './controllers/AnalysisController';
 import { AnalysisApiClient } from './services/AnalysisApiClient';
+import { diagnoseAnalysisRequest } from './services/analysisDiagnostics';
 import { AppSettingsStore } from './services/AppSettingsStore';
 import { ExpoSettingsFile } from './services/ExpoSettingsFile';
 import {
@@ -52,7 +53,12 @@ const analysisFeature: AnalysisFeature | undefined = (() => {
     apiKey: process.env.EXPO_PUBLIC_ANALYSIS_API_KEY,
   });
   if (!config) return undefined;
-  const client = new AnalysisApiClient(config);
+  // [調査用・一時的] 送信失敗時の診断(analysisDiagnostics.ts)
+  const client = new AnalysisApiClient(
+    config,
+    undefined,
+    __DEV__ ? diagnoseAnalysisRequest : undefined
+  );
   const displayWidthPx = Dimensions.get('window').width * PixelRatio.get();
   return {
     controller: new AnalysisController(

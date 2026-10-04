@@ -32,6 +32,14 @@ export interface AnalysisApi {
 
 type FetchFn = (input: string, init?: RequestInit) => Promise<Response>;
 
+/** [調査用・一時的] 送信失敗時に原因の手がかりを返す(analysisDiagnostics.ts)。 */
+type DiagnoseFn = (
+  url: string,
+  init: RequestInit,
+  fileUri: string,
+  error: unknown
+) => Promise<string>;
+
 const DEFAULT_TIMEOUT_MS = 30_000;
 
 const MIME_TYPE_BY_EXTENSION: Record<string, string> = {
@@ -59,7 +67,8 @@ export class AnalysisApiClient implements AnalysisApi {
 
   constructor(
     private readonly config: AnalysisApiConfig,
-    private readonly fetchFn: FetchFn = (input, init) => fetch(input, init)
+    private readonly fetchFn: FetchFn = (input, init) => fetch(input, init),
+    private readonly diagnose?: DiagnoseFn
   ) {
     this.timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   }
@@ -83,12 +92,16 @@ export class AnalysisApiClient implements AnalysisApi {
       body.append('maxTimeFrames', String(options.maxTimeFrames));
     }
 
-    const response = await this.request('/api/v1/analysis', {
-      method: 'POST',
-      headers: { 'X-API-Key': this.config.apiKey },
-      body,
-      signal,
-    });
+    const response = await this.request(
+      '/api/v1/analysis',
+      {
+        method: 'POST',
+        headers: { 'X-API-Key': this.config.apiKey },
+        body,
+        signal,
+      },
+      fileUri
+    );
     if (!response.ok) {
       throw await toAnalysisError(response);
     }
@@ -108,7 +121,11 @@ export class AnalysisApiClient implements AnalysisApi {
     this.fetchFn(`${this.config.baseUrl}/health`).catch(() => {});
   }
 
-  private async request(path: string, init: RequestInit): Promise<Response> {
+  private async request(
+    path: string,
+    init: RequestInit,
+    fileUri: string
+  ): Promise<Response> {
     const controller = new AbortController();
     let timedOut = false;
     const timer = setTimeout(() => {
@@ -123,14 +140,21 @@ export class AnalysisApiClient implements AnalysisApi {
         ...init,
         signal: controller.signal,
       });
-    } catch {
+    } catch (error) {
       if (external?.aborted) {
         throw new AnalysisError('cancelled', 'Analysis request was cancelled');
       }
       if (timedOut) {
         throw new AnalysisError('timeout', 'Analysis request timed out');
       }
-      throw new AnalysisError('network', 'Could not reach analysis API');
+      // [調査用・一時的] 原因の手がかりをエラーメッセージに含める
+      const detail = this.diagnose
+        ? `\n${await this.diagnose(`${this.config.baseUrl}${path}`, init, fileUri, error)}`
+        : '';
+      throw new AnalysisError(
+        'network',
+        `Could not reach analysis API${detail}`
+      );
     } finally {
       clearTimeout(timer);
       external?.removeEventListener('abort', onExternalAbort);
