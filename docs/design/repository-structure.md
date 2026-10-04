@@ -70,7 +70,9 @@ mobile/src/
 │   ├── SpectrogramTiles.tsx            # 音響分析機能(タイル画像の生成・描画)
 │   ├── SpectrogramOverlays.tsx         # 音響分析機能(周波数目盛り・解析状態の表示)
 │   ├── DisplayModeToggle.tsx           # 音響分析機能
-│   └── FormantReadout.tsx              # 音響分析機能 Phase 2
+│   ├── SpectrogramOptions.tsx          # 音響分析機能 Phase 2(フォルマント ON/OFF・周波数軸の切替)
+│   ├── FormantLines.tsx                # 音響分析機能 Phase 2(フォルマント線の Skia 描画)
+│   └── FormantReadout.tsx              # 音響分析機能 Phase 2(現在値ラベル)
 ├── controllers/
 │   ├── PracticePlaybackController.ts
 │   ├── PracticePlaybackController.test.ts
@@ -87,7 +89,7 @@ mobile/src/
 │   ├── base64.ts                       # 音響分析機能(スペクトログラムのデコード。純粋関数)
 │   ├── spectrogramColormap.ts          # 音響分析機能(turbo 配色への変換。純粋関数)
 │   ├── spectrogramGeometry.ts          # 音響分析機能(タイル分割・表示窓・座標変換。純粋関数)
-│   └── formantPath.ts                  # 音響分析機能 Phase 2(純粋関数)
+│   └── formantPath.ts                  # 音響分析機能 Phase 2(折れ線・現在値・ラベル配置。純粋関数)
 ├── hooks/
 │   └── useSeekResponder.ts             # 音響分析機能で新設(WaveformView/SpectrogramView共通のシーク処理)
 ├── types/
@@ -146,8 +148,10 @@ screens/
 - `PlaybackRateControls.tsx`: 「再生速度」ラベル付きの再生速度選択ボタン群(練習音声用)
 - `RecordButton.tsx`: 録音開始/停止ボタン
 - `SpectrogramView.tsx`(音響分析機能): スペクトログラム画像・周波数目盛り・フォルマント線・再生位置バーを Skia で描画するプレゼンテーショナルコンポーネント。ローディング・エラー(再試行)表示を含む。ファイルが大きくなりすぎないよう、タイル画像の生成・描画を `SpectrogramTiles.tsx`、画像に重ねる周波数目盛り・解析状態の表示を `SpectrogramOverlays.tsx` に分けている
-- `DisplayModeToggle.tsx`(音響分析機能): 「波形 / スペクトログラム」(Phase 2で「フォルマント」ON/OFF)の切替
-- `FormantReadout.tsx`(音響分析機能 Phase 2): 現在位置の F1/F2/F3 の数値表示
+- `DisplayModeToggle.tsx`(音響分析機能): 「波形 / スペクトログラム」と表示窓の長さの切替(ヘッダー行)
+- `SpectrogramOptions.tsx`(音響分析機能 Phase 2): フォルマント ON/OFF・周波数軸(対数/線形)の切替。ヘッダー行に余裕がないため画像の左下に重ねる
+- `FormantLines.tsx`(音響分析機能 Phase 2): F1/F2/F3 の線(白・黒縁)を Skia の `Path` で描く
+- `FormantReadout.tsx`(音響分析機能 Phase 2): 現在位置の F1/F2/F3 の数値ラベル(右端、各線の高さ)
 
 **命名規則**:
 - PascalCase(例: `WaveformView.tsx`)

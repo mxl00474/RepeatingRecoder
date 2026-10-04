@@ -107,7 +107,7 @@ React Native 0.76以降はNew Architectureがデフォルト有効(0.82以降は
 | pydantic-settings | 2.15.0(pydantic 2.13.5) | 設定(APIキー、上限値) | プロジェクト標準 |
 | **PyAV** (`av`) | 18.1.0 | 音声デコード(MP3/WAV/M4A/AAC)と16kHzモノラルへのリサンプル | wheelにFFmpegを同梱しており、Dockerイメージにffmpegを別途入れる必要がない。`librosa.load` はM4Aの読み込みに外部ffmpeg(audioread)を要するため使わない |
 | **librosa** | 1.0.0 | STFT・dB変換(スペクトログラム) | ideasドキュメントの推奨。音声信号処理の事実上の標準 |
-| **praat-parselmouth** | 0.4.7(Phase 2 で追加) | フォルマント(Burg法)・ピッチ・強度 | Praatの解析機能をPythonから利用できる。音声学で標準的なフォルマント推定 |
+| **praat-parselmouth** | 0.4.7(Phase 2 で追加、`requirements.txt` で固定) | フォルマント(Burg法)・ピッチ・強度 | Praatの解析機能をPythonから利用できる。音声学で標準的なフォルマント推定 |
 | numpy / scipy | 2.5.3 / 1.18.1 | 数値計算 | librosaの依存 |
 | pytest / pytest-asyncio / pytest-cov / httpx | 9.1.1 / 1.4.0 / 7.1.0 / 0.28.1 | テスト | プロジェクト標準。`httpx.AsyncClient` + `ASGITransport` でAPIテスト |
 | ruff / mypy | 0.16.9 / 2.3.1 | リント・フォーマット・型チェック | プロジェクト標準(`backend-ci.yml`) |
@@ -188,7 +188,7 @@ graph LR
 
 - 解析結果を turbo カラーマップで RGBA に変換し、`Skia.Image.MakeImage` で**1024列ごとのタイル画像**として描画する(GPUテクスチャ上限対策。1セル=1矩形の描画は60秒で約77万要素になるため行わない)。表示窓のスクロールは画像を再生成せず座標変換のみ変える
 - 描画方式の比較(Skia vs サーバーPNG)の詳細は `.steering/20260926-spectrogram-formant-display/design.md`「描画方式の決定」
-- フォルマント線は `Path` で重畳する
+- フォルマント線は `Path`(SVGパス文字列。表示窓内の点のみ、表示幅に合わせて間引き)で重畳する
 - ネイティブ依存の追加のため、導入時に dev client の再ビルドが必要。New Architecture 対応状況は導入時に最新のREADMEで確認し、問題があればバックアッププラン(サーバーPNG)に切り替える
 - 将来リアルタイム表示(現在スコープ外)を行う場合も同じ描画基盤を使える
 

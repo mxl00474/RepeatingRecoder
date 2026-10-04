@@ -141,7 +141,7 @@ interface SpectrogramData {
   values: Uint8Array;      // freqBins行×timeFrames列、行0=最高周波数。0〜255
 }
 
-/** F1/F2/F3 の時系列(Phase 2)。 */
+/** F1/F2/F3 の時系列(Phase 2)。`i` 番目の時刻は startMs + i * timeStepMs。 */
 interface FormantTrack {
   timeStepMs: number;        // 10
   startMs: number;           // 先頭フレームの時刻
@@ -153,7 +153,8 @@ interface FormantTrack {
 
 **制約**:
 - `values.length === freqBins * timeFrames`(APIクライアントで検証し、不一致はエラー)
-- `FormantTrack` の `f1`/`f2`/`f3` は同じ長さ
+- `FormantTrack` の `f1`/`f2`/`f3` は同じ長さ(APIクライアントで検証し、不一致・数値と null 以外の値はエラー)
+- `AudioAnalysis.formants` は、フォルマントを含まないレスポンス(古いAPI)では `null`。その場合もスペクトログラムは表示する
 
 ### エンティティ: AnalysisState(音響分析の状態、`AnalysisController` 専用)
 
@@ -322,6 +323,8 @@ interface AppSettings {
   analysisConsent: boolean;
   displayModes: Record<AnalysisTarget, DisplayMode>;
   spectrogramWindowSeconds: 1 | 3 | 10 | null; // null = 全体
+  showFormants: boolean;              // フォルマントの重畳表示(既定 true、両ペイン共通)
+  frequencyScale: 'log' | 'linear';   // 周波数軸(既定 log、両ペイン共通)
 }
 
 class AppSettingsStore {
@@ -333,7 +336,8 @@ class AppSettingsStore {
 ### SpectrogramView(UIコンポーネント、音響分析機能)
 
 **責務**:
-- `AudioAnalysis` のスペクトログラム画像・周波数目盛り・(Phase 2)F1/F2/F3の線・再生位置の縦棒を描画する
+- `AudioAnalysis` のスペクトログラム画像・周波数目盛り・F1/F2/F3の線(`FormantLines`)と現在値ラベル(`FormantReadout`)・再生位置の縦棒を描画する
+- 表示オプション(フォルマント ON/OFF・周波数軸)の切替ボタン(`SpectrogramOptions`)を画像の左下に重ねて表示する
 - タップ/ドラッグによるシーク(`WaveformView` と共通の `useSeekResponder` フック)
 - `AnalysisStatus` に応じたローディング表示、エラー表示(再試行ボタン)
 
@@ -343,17 +347,31 @@ interface SpectrogramViewProps {
   state: AnalysisState;
   positionMs: number;
   durationMs: number;
-  showFormants: boolean; // Phase 2
+  windowSeconds: SpectrogramWindowSeconds;
+  renderMode: SpectrogramRenderMode;
   positionColor: string;
+  hasContent: boolean;
   onSeek?: (positionMs: number) => void;
   onRetry: () => void;
+  showFormants?: boolean;            // フォルマントの線と現在値ラベルを重ねるか
+  options?: SpectrogramOptionsProps; // 表示オプションの切替ボタン(未指定なら出さない)
+}
+
+interface SpectrogramOptionsProps {
+  showFormants: boolean;
+  onToggleFormants: () => void;
+  frequencyScale: 'log' | 'linear';
+  onToggleFrequencyScale: () => void;
+  idPrefix: string;
 }
 ```
 
-### DisplayModeToggle / FormantReadout(UIコンポーネント、音響分析機能)
+### DisplayModeToggle / SpectrogramOptions / FormantLines / FormantReadout(UIコンポーネント、音響分析機能)
 
-- `DisplayModeToggle`: 「波形 / スペクトログラム」の切替(Phase 2で「フォルマント」ON/OFFを追加)。各ペインのヘッダー行に配置。解析APIが未設定のビルドでは表示しない(下記「表示設定」)
-- `FormantReadout`(Phase 2): 現在の再生位置の F1/F2/F3 を、表示窓の右端で各フォルマント線の高さに合わせたラベルとして表示(値が `null` のラベルは非表示)
+- `DisplayModeToggle`: 「波形 / スペクトログラム」の切替と表示窓の長さ。各ペインのヘッダー行に配置。解析APIが未設定のビルドでは表示しない(下記「表示設定」)
+- `SpectrogramOptions`(Phase 2): 「フォルマント」(ON/OFF)と「対数 / 線形」(周波数軸)の小さな切替ボタン。ヘッダー行には余裕がない(幅約300dpに「練習音声」ラベル・表示窓・「波形 / スペクトログラム」が並ぶ)ため、当初の「DisplayModeToggle に追加」をやめ、スペクトログラム画像の**左下**に重ねて表示する(左端の周波数目盛りは最下でも250Hz/1kHzの位置で重ならず、右端のフォルマント値ラベルとも重ならない)。解析中・解析失敗時も表示し、軸を切り替えられる
+- `FormantLines`(Phase 2): F1/F2/F3 を Skia の `Path`(白・黒縁の線)で画像の上に描く。表示窓内の点のみを描き、`null` の区間で線を途切れさせる(折れ線の計算は `services/formantPath.ts`)
+- `FormantReadout`(Phase 2): 現在の再生位置の F1/F2/F3 を、表示窓の右端で各フォルマント線の高さに合わせたラベル(例: 「F2 1850Hz」)として表示(値が `null` のラベルは非表示。近接するラベルは重ならないよう上下に押し広げる)
 
 ### 音響分析機能のシステム構成
 
@@ -512,6 +530,7 @@ sequenceDiagram
 | 表示窓の長さ(1秒/3秒/10秒/全体) | 同じくヘッダー行に、スペクトログラム表示時のみ小さなボタン(例:「3秒」をタップするたびに 1秒→3秒→10秒→全体 と切替)で表示 | なし |
 | 周波数目盛り | 画像の左端に**重ねて**表示(半透明の背景付きの小さな文字)。目盛り用の余白は確保しない | なし |
 | フォルマントの現在値ラベル(Phase 2) | 画像の右端に重ねて表示 | なし |
+| フォルマント ON/OFF・周波数軸の切替(Phase 2) | 画像の左下に小さなボタンとして重ねて表示(ヘッダー行には置かない) | なし |
 | 表示エリアの内側の余白 | スペクトログラム表示時は余白(現行8dp)をなくし、画像を端まで描画する | 高さ・幅とも約16dp**広がる** |
 
 - 周波数方向は128行のため、高さ約130〜150dpでも1行あたり約1dp(高密度画面で約3ピクセル)となり、解像度は十分
@@ -573,7 +592,7 @@ stateDiagram-v2
 | フィールド | 型 | 既定値 | 説明 |
 |-----------|----|-------|------|
 | `file` | ファイル | (必須) | 音声ファイル(MP3/WAV/M4A/AAC)。最大20MB・120秒 |
-| `features` | string | `spectrogram`(Phase 2以降 `spectrogram,formants`) | 返す解析結果(カンマ区切り) |
+| `features` | string | `spectrogram,formants` | 返す解析結果(カンマ区切り)。`spectrogram` は必須(`formants` のみの指定は400)。アプリは `spectrogram,formants` を送る |
 | `frequencyScale` | string | `log` | 周波数軸。`log`(100Hz〜上限、対数間隔)/ `linear`(0Hz〜上限) |
 | `maxFrequencyHz` | int | `log`: 8000 / `linear`: 5000 | スペクトログラムの上限周波数(1000〜8000) |
 | `maxTimeFrames` | int | (省略) | 省略時は時間方向を間引かず10ms間隔で返す(既定。端末側で拡大・追従スクロール表示するため)。指定した場合(100〜2000)は、列数がこの値以下になるよう最大値で間引いて返す(当初設計の「音声全体を表示幅に収める」方式。下記「表示方式の切り戻し」) |
@@ -640,10 +659,18 @@ stateDiagram-v2
 ## アルゴリズム設計: フォルマント抽出(バックエンド、Phase 2)
 
 1. Parselmouth(Praat)の Burg 法: `to_formant_burg(time_step=0.01, max_number_of_formants=5, maximum_formant=5500, window_length=0.025)`
-2. 有声判定: `to_pitch(time_step=0.01)` でピッチがないフレーム、または `to_intensity()` の強度が(最大強度 − 30dB)未満のフレームは `null`
-3. F1〜F3 を Hz の整数に丸めて返す
+2. 有声判定: `to_pitch(time_step=0.01, pitch_floor=75)` で、各フォルマントフレームに最も近いピッチフレームにピッチがない場合、または `to_intensity(time_step=0.01)` の強度(線形補間)が(最大強度 − 30dB)未満のフレームは `null`
+3. F1〜F3 を Hz の整数に丸めて返す(Praat が推定できなかったフレームも `null`)
+4. 入力は16kHzモノラルの波形をそのまま渡す(Praat が Burg 法の内部で50Hz以上のプリエンファシスを行うため、スペクトログラム用のプリエンファシスはかけない)
 
 `maximum_formant` は話者に依存する(Praatの推奨: 成人男性5000Hz / 成人女性5500Hz)。Phase 2では5500Hz固定とし、精度を見て設定項目化を検討する。
+
+処理時間(1コア固定、合成音声のM4A、スペクトログラム込み): 10秒 0.11秒 / 30秒 0.33秒 / 60秒 0.64秒。60秒でのレスポンスはフォルマントにより約26KB(gzip後)増える。
+
+### 周波数軸の切替(端末)
+
+- 周波数軸(対数/線形)は**両ペイン共通**の設定(`AppSettings.frequencyScale`)とし、練習音声と録音音声を同じ軸で比較できるようにする。フォルマント表示の ON/OFF(`AppSettings.showFormants`、既定 ON)も両ペイン共通
+- 軸を切り替えると、スペクトログラム表示中のペインの音声を新しい軸で解析し直す(スペクトログラムの行の並びが軸ごとに異なるため)。`AnalysisController` は解析結果を**周波数軸ごとにキャッシュ**し、切り替えて戻したときは再送信しない(音声が変わる・`invalidate` されるとキャッシュを破棄する)
 
 ## 端末側の描画: スペクトログラム
 
@@ -667,7 +694,7 @@ stateDiagram-v2
 - 切り替えはアプリ内部の定数(`SPECTROGRAM_RENDER_MODE`)1箇所で行い、画面・コンポーネントの作り直しは不要にする。描画処理(カラーマップ変換・Skiaでの描画・再生位置バー・シーク)は両方式で共通。間引き方式は「表示窓=全体」と同じ描画になる
 - **切り戻しの判断基準**(Phase 1 の実機確認で計測): 60秒の音声で (1) 表示切替から描画完了まで5秒を超える、(2) 再生中の追従スクロールで引っかかりが目立つ、(3) 解析結果の保持でメモリ不足・クラッシュが起きる、のいずれかに該当し、タイル分割の調整等で解消できない場合
 - 中間案: 完全な間引き方式に戻す前に、時間方向を20〜30ms間隔に粗くする(`maxTimeFrames` = 音声長 ÷ 20〜30ms)ことで、転送量を1/2〜1/3にしつつ追従スクロールを維持することも試せる(3秒の表示窓で100〜150列となり、表示幅約300dpに対して見た目の劣化は小さい)
-6. (Phase 2) F1/F2/F3 を描画座標の折れ線に変換し(`null` で線を分割、周波数軸の対数/線形に合わせて縦位置を計算)、画像の上に重ねる。表示窓の右端に、再生位置での各フォルマントの値を線の高さに合わせたラベル(例: 「F2 1850Hz」)で表示する
+6. (Phase 2) F1/F2/F3 を描画座標の折れ線(SVGパス文字列)に変換し(`null` で線を分割、1点だけの区間は描かない、周波数軸の対数/線形に合わせて縦位置を計算)、Skia の `Path` で画像の上に重ねる。表示窓内(両端をまたぐ1点を含む)の点のみを使い、表示幅1pxあたり1点を超える場合は等間隔に間引く(表示窓「全体」の長い音声でも描画コストを表示幅に比例させる)。表示窓の右端に、再生位置に最も近いフレームの各フォルマントの値を線の高さに合わせたラベル(例: 「F2 1850Hz」)で表示する
 
 ## アルゴリズム設計: 波形データの間引き(ダウンサンプリング)
 
@@ -738,7 +765,7 @@ function normalize(peaks: number[]): number[] {
 | 下半分直下 | 録音音声の操作ボタン(録音/停止、再生、早送り、巻き戻し) |
 | 各ペインのヘッダー行(右側) | 表示切替「波形 / スペクトログラム」(音響分析機能。解析APIが未設定のビルドでは非表示) |
 
-**スペクトログラム表示時**: 波形表示エリアと同じ領域をスペクトログラムに置き換える(レイアウトの比率は変えない)。左端に周波数目盛り(対数軸: 250/500/1k/2k/4k/8k、線形軸: 1k〜5k)、表示窓の長さの切替(1秒/3秒/10秒/全体)を表示エリアの下端に置く。Phase 2では右端に各フォルマントの現在値ラベルを線の高さに合わせて表示する。
+**スペクトログラム表示時**: 波形表示エリアと同じ領域をスペクトログラムに置き換える(レイアウトの比率は変えない)。左端に周波数目盛り(対数軸: 250/500/1k/2k/4k/8k、線形軸: 1k〜5k)、表示窓の長さの切替(1秒/3秒/10秒/全体)はヘッダー行に置く。右端に各フォルマントの現在値ラベルを線の高さに合わせて表示し、左下にフォルマント ON/OFF と周波数軸(対数/線形)の切替ボタンを重ねる。
 
 ### カラーコーディング
 
@@ -749,7 +776,7 @@ function normalize(peaks: number[]): number[] {
 - 録音中インジケーター: 赤色の点滅または録音ボタンの赤色反転
 - スペクトログラム: turbo カラーマップ(弱=濃紺 → 水色 → 黄 → 強=赤)。練習用/録音の区別はペインの位置・ヘッダーの色で行う
 - 再生位置バー: スペクトログラム表示時は白(turboの赤い領域と区別するため。波形表示時は従来どおり赤)
-- フォルマント線(Phase 2): 白・黒縁の線に F1/F2/F3 のラベルを付ける(turboは全色相を使うため、色ではなく明度差と右端のラベルで区別する)
+- フォルマント線(Phase 2): 白・黒縁の線に F1/F2/F3 のラベルを付ける(turboは全色相を使うため、色ではなく明度差と右端のラベルで区別する。線ごとに色を変えると、背景の turbo の同系色の領域で線が見えなくなる)
 
 ### インタラクティブモード
 
