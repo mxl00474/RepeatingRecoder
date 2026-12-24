@@ -27,3 +27,9 @@ git remote add origin git@github.com:yourname/new-project.git
 git branch -M develop
 git push -u origin develop
 ```
+
+## ライセンス
+
+本リポジトリのソースコードは [MIT License](LICENSE) で公開しています。
+
+依存ライブラリには、それぞれのライセンスが適用されます。特にバックエンドが利用する [praat-parselmouth](https://github.com/YannickJadoul/Parselmouth) は GPLv3 系のライセンスのため、これを含めた形(Docker イメージなど)でバックエンドを配布する場合は GPLv3 の条件に従ってください。
