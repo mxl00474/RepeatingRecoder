@@ -29,7 +29,7 @@ git push -u origin develop
 ```
 
 ## 画面サンプル
-<img width="1080" height="2520" alt="Screenshot_20261226_072615_ Develop  Repeating Recorder" src="https://github.com/user-attachments/assets/7c2a2156-895e-4bc3-953f-51757e856ea3" />
+<img width="540" height="1260" alt="Screenshot_20261226_072615_ Develop  Repeating Recorder" src="https://github.com/user-attachments/assets/7c2a2156-895e-4bc3-953f-51757e856ea3" />
 
 ## ライセンス
 
